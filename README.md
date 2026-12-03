@@ -22,13 +22,17 @@ todos os caminhos são relativos, então funciona nesse subcaminho sem mudar nad
 
 depois do primeiro acesso, o odia abre sem internet (modo avião incluso).
 
+o modo noturno segue o celular. dá pra fixar em claro ou escuro em ajustes → aparência.
+
 ## backup
 
 os dados ficam só no aparelho. em ajustes → seus dados dá pra baixar um backup (arquivo `.json`) e importar de volta, no mesmo aparelho ou em outro.
 
 ## publicar uma correção
 
-o app guarda tudo em cache pra funcionar offline. depois de mudar qualquer arquivo, abra `sw.js` e troque `odia-v1` por `odia-v2` (e assim por diante). quem já instalou recebe a versão nova na próxima vez que abrir o app com internet. os dados não são apagados.
+o app guarda tudo em cache pra funcionar offline. depois de mudar qualquer arquivo, abra `sw.js` e troque `odia-v2` por `odia-v3` (e assim por diante). os dados não são apagados.
+
+quem já instalou recebe a versão nova sozinho: ao abrir o app com internet, ele confere se tem versão nova e recarrega na hora. se a pessoa já estiver mexendo, a troca espera ela sair e voltar pro app, pra não perder o que estava digitando.
 
 ## arquivos
 

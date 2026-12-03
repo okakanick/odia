@@ -1,9 +1,10 @@
 /* odia · service worker
    cache-first: depois do primeiro acesso, tudo abre sem internet.
-   pra publicar uma correção, troque o número da versão abaixo (odia-v1 → odia-v2).
-   quem já instalou recebe a versão nova na próxima vez que abrir com internet. */
+   pra publicar uma correção, troque o número da versão abaixo (odia-v2 → odia-v3).
+   quem já instalou recebe a versão nova sozinho: o app confere ao abrir e
+   recarrega na hora (ou na próxima vez que voltar pra ele, se você já estiver mexendo). */
 
-const CACHE = 'odia-v1';
+const CACHE = 'odia-v2';
 
 const CORE = [
   './',

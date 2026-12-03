@@ -16,11 +16,12 @@
   const MON = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
   const MONF = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
   const PAL = ['#ff5a1f', '#2f6bff', '#10a35a', '#9b5cff', '#e0a000', '#ff3d7f', '#00a0a8', '#111111'];
-  const OUT = '#d6d6d6';
+  const OUT = 'var(--out)';
+  const WORD = ['hoje', 'ontem', 'anteontem'];
   const IDEAS = ['beber água', 'ler', 'treinar', 'meditar', 'dormir cedo', 'estudar 1h por dia'];
   const TYPES = [['check', 'sim/não'], ['count', 'quantidade'], ['time', 'tempo']];
   const FREQS = [['daily', 'todo dia'], ['days', 'dias'], ['weekly', 'x/semana']];
-  const TPLS = [['dia', 'o dia'], ['pomo', 'pomodoro'], ['mais', '+1 −1'], ['querer', 'tem que querer'], ['noite', 'tem dia que parece noite']];
+  const TPLS = [['dia', 'o dia'], ['bomdia', 'bom dia'], ['pomo', 'pomodoro'], ['mais', '+1 −1'], ['querer', 'tem que querer'], ['noite', 'tem dia que parece noite']];
 
   // ─────────────────────────── utilidades
 
@@ -65,7 +66,7 @@
   function freshPomo(cfg) { return { phase: 'focus', running: false, endsAt: 0, left: cfg.focus * MIN, cycle: 0, segs: [], segStart: 0, target: '', other: '', chainStart: 0 }; }
   function defaults() {
     const cfg = defaultCfg();
-    return { v: SCHEMA, habits: [], marks: {}, sessions: [], running: null, pomoCfg: cfg, pomo: freshPomo(cfg), settings: { idle: 120 }, lastBackup: null };
+    return { v: SCHEMA, habits: [], marks: {}, sessions: [], running: null, pomoCfg: cfg, pomo: freshPomo(cfg), settings: { idle: 120, tema: 'sistema' }, seen: {}, lastBackup: null };
   }
 
   function cleanHabit(h) {
@@ -111,7 +112,10 @@
     o.pomoCfg = { focus: clamp(toInt(c.focus), 1, 180), short: clamp(toInt(c.short), 1, 60), long: clamp(toInt(c.long), 1, 90), every: clamp(toInt(c.every), 2, 12), autoBreak: !!c.autoBreak, autoFocus: !!c.autoFocus };
     o.pomo = Object.assign(freshPomo(o.pomoCfg), raw.pomo && typeof raw.pomo === 'object' ? raw.pomo : {});
     if (!Array.isArray(o.pomo.segs)) o.pomo.segs = [];
-    o.settings = { idle: [0, 60, 120, 180].includes(raw.settings && raw.settings.idle) ? raw.settings.idle : 120 };
+    const rs = raw.settings || {};
+    o.settings = { idle: [0, 60, 120, 180].includes(rs.idle) ? rs.idle : 120, tema: ['sistema', 'claro', 'escuro'].includes(rs.tema) ? rs.tema : 'sistema' };
+    o.seen = {};
+    if (raw.seen && typeof raw.seen === 'object') for (const k of Object.keys(raw.seen)) if (/^\d{4}(-\d{2})?$/.test(k)) o.seen[k] = 1;
     o.lastBackup = Number.isFinite(raw.lastBackup) ? raw.lastBackup : null;
     o.v = SCHEMA;
     return o;
@@ -127,8 +131,9 @@
       return defaults();
     }
   }
-  let saveFailed = false;
+  let saveFailed = false, rev = 0;
   function save() {
+    rev++;
     try { localStorage.setItem(KEY, JSON.stringify(S)); saveFailed = false; }
     catch (e) { if (!saveFailed) toast('não deu pra salvar neste aparelho.'); saveFailed = true; }
   }
@@ -287,7 +292,7 @@
     let first = T;
     S.habits.forEach((h) => { if (h.created < first) first = h.created; });
     for (const k of byDay.keys()) if (k < first) first = k;
-    return { t, T, Y: addDays(T, -1), ms, byDay, pomos, pomoMs, memo: new Map(), first };
+    return { t, T, Y: addDays(T, -1), Y2: addDays(T, -2), ms, byDay, pomos, pomoMs, memo: new Map(), first };
   }
   function memo(idx, key, fn) { if (idx.memo.has(key)) return idx.memo.get(key); const v = fn(); idx.memo.set(key, v); return v; }
   const dayMs = (idx, hk, k) => { const m = idx.ms.get(k); return (m && m.get(hk)) || 0; };
@@ -329,9 +334,9 @@
       return { h, shown: true, done: own, v };
     });
   }
-  // hábitos que valem num dia: hoje e ontem mostram os ativos; dias antigos, os que existiam
+  // hábitos que valem num dia: hoje e os dois dias antes mostram os ativos; dias antigos, os que existiam
   function habitsForDay(idx, k) {
-    if (k >= idx.Y) return S.habits.filter((h) => !h.archived);
+    if (k >= idx.Y2) return S.habits.filter((h) => !h.archived);
     return S.habits.filter((h) => h.created <= k && (!h.archived || (h.archivedAt && h.archivedAt > k)));
   }
   function daySummary(idx, k) {
@@ -367,10 +372,11 @@
   // ─────────────────────────── estado da interface
 
   const ui = {
-    route: 'hoje', param: '', query: new URLSearchParams(), past: false,
+    route: 'hoje', param: '', query: new URLSearchParams(), back: 0, enter: 'odia-up', grow: 'odia-grow', sessEnter: 'odia-up', lastProg: null,
     picked: [], focoSheet: false, weekOff: 0, sel: null, colorEdit: null, hexDraft: '',
     form: null, formFor: '', confirm: null, idle: null, toast: '', toastLow: false,
-    exp: { tpl: 'dia', fmt: 'story', white: true, past: false, saved: '' }
+    retro: { key: '', i: 0, flip: false, fundo: 'preto', saved: '' },
+    exp: { tpl: 'dia', fmt: 'story', white: true, back: 0, saved: '' }
   };
   let toastTimer = 0;
   function toast(msg, low) {
@@ -381,19 +387,20 @@
 
   // ─────────────────────────── ícones
 
-  const svg = (w, vb, body, extra) => `<svg width="${w}" height="${w}" viewBox="${vb}" fill="none" stroke="#111111" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${extra || ''}>${body}</svg>`;
+  const svg = (w, vb, body, extra) => `<svg width="${w}" height="${w}" viewBox="${vb}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${extra || ''}>${body}</svg>`;
   const I = {
     export: svg(20, '0 0 24 24', '<path d="M12 15V4M7.5 8.5L12 4l4.5 4.5M5 13v6h14v-6"/>'),
     sliders: svg(20, '0 0 24 24', '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>'),
     left: (s) => svg(s, '0 0 24 24', '<path d="M14.5 6l-6 6 6 6"/>'),
     right: (s) => svg(s, '0 0 24 24', '<path d="M9.5 6l6 6-6 6"/>'),
-    chev: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#767676" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg>',
+    chev: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" style="color:var(--gray)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg>',
     close: svg(18, '0 0 18 18', '<path d="M4 4l10 10M14 4L4 14"/>'),
-    play: '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M4.5 2.5v9l7-4.5z" fill="#111111"/></svg>',
-    pause: '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3.5 2.5h2.4v9H3.5zM8.1 2.5h2.4v9H8.1z" fill="#ffffff"/></svg>',
-    check: '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.2l2.6 2.6L11 4.4"/></svg>',
+    play: '<svg class="pop" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M4.5 2.5v9l7-4.5z" fill="currentColor"/></svg>',
+    pause: '<svg class="pop" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3.5 2.5h2.4v9H3.5zM8.1 2.5h2.4v9H8.1z" style="fill:var(--bg)"/></svg>',
+    check: '<svg class="pop" width="14" height="14" viewBox="0 0 14 14" fill="none" style="stroke:var(--bg)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.2l2.6 2.6L11 4.4"/></svg>',
     skip: svg(18, '0 0 24 24', '<path d="M6 6l8 6-8 6zM17 6v12"/>'),
-    reset: svg(18, '0 0 24 24', '<path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4"/>')
+    reset: svg(18, '0 0 24 24', '<path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4"/>'),
+    story: '<svg width="12" height="16" viewBox="0 0 12 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="0.7" y="0.7" width="10.6" height="14.6" rx="2.4"/><path d="M6 11.2V5.2M3.8 7.3L6 5.2l2.2 2.1"/></svg>'
   };
 
   // ─────────────────────────── pedaços comuns
@@ -407,7 +414,224 @@
   const closeHead = (title, right) => `<header class="top"><button type="button" class="ib ib-l" data-act="back" aria-label="fechar">${I.close}</button><span class="mtitle">${esc(title)}</span>${right || '<span class="spacer32"></span>'}</header>`;
   const backHead = () => `<header class="top" style="justify-content:flex-start"><button type="button" class="ib ib-l" data-act="back" aria-label="voltar">${I.left(18)}</button></header>`;
   const sheet = (id, body, cls) => `<div class="backdrop" data-act="closeSheet" aria-hidden="true"></div><section class="sheet${cls ? ' ' + cls : ''}" role="dialog" aria-modal="true" aria-labelledby="${id}"><span class="handle"></span>${body}</section>`;
+  const storyBtn = () => `<a href="#/exportar" class="storybtn" aria-label="fazer o story do dia"><span>${I.story}story</span></a>`;
+  const segPill = (i) => `<span class="segpill" aria-hidden="true" style="transform:translateX(${Math.max(0, i) * 100}%)"></span>`;
+  const segGroup = (cls, list, cur, act, attrs) => `<div class="seg ${cls}"${attrs || ''}>${segPill(list.findIndex((x) => x[0] === cur))}${list.map(([v, l, extra]) => segBtn(v === cur, l, act, v, extra)).join('')}</div>`;
   const daysList = (days) => (days.length === 7 ? 'todo dia' : days.map((d) => DABBR[d]).join(', '));
+
+  // ─────────────────────────── retrospectiva: cada mês e cada ano que fecha
+
+  const retroCache = new Map();
+  const monthKeyOf = (k) => k.slice(0, 7);
+  function periodOf(key) {
+    const year = key.length === 4, Y = +key.slice(0, 4), M = year ? 0 : +key.slice(5, 7) - 1;
+    const start = year ? Y + '-01-01' : key + '-01';
+    const end = year ? Y + '-12-31' : keyOf(new Date(Y, M + 1, 0));
+    return { year, Y, M, start, end, quem: year ? String(Y) : MONF[M], periodo: year ? String(Y) : MONF[M] + ' ' + Y, next: year ? String(Y + 1) : MONF[(M + 1) % 12] };
+  }
+  const dayName = (k) => { const d = dateOf(k); return d.getDate() + ' de ' + MONF[d.getMonth()]; };
+  function retroStats(idx, key) {
+    const ck = key + '|' + rev + '|' + idx.T;
+    if (retroCache.has(ck)) return retroCache.get(ck);
+    if (retroCache.size > 80) retroCache.clear();
+    const P = periodOf(key);
+    const from = P.start < idx.first ? idx.first : P.start;
+    const days = [];
+    for (let k = from; k <= P.end && days.length < 400; k = addDays(k, 1)) days.push(k);
+    const st = { key, P, days, focus: 0, pomos: 0, pomoMs: 0, planDue: 0, planFrac: 0, doneDays: 0, has: false, byDay: new Map(), habits: new Map(), time: new Map(), others: new Map(), hours: new Array(24).fill(0), months: new Array(12).fill(0) };
+    let maxFocus = 0;
+    days.forEach((k) => {
+      const sum = daySummary(idx, k), pl = dayPlan(idx, k), tot = dayTotal(idx, k);
+      st.byDay.set(k, { done: sum.done, due: sum.due, tot });
+      st.focus += tot; maxFocus = Math.max(maxFocus, tot);
+      st.months[dateOf(k).getMonth()] += tot;
+      st.pomos += idx.pomos.get(k) || 0; st.pomoMs += idx.pomoMs.get(k) || 0;
+      st.planDue += pl.due; st.planFrac += pl.frac;
+      if (sum.done > 0) { st.doneDays++; st.has = true; }
+      sum.list.forEach((x) => {
+        if (!x.shown) return;
+        const h = x.h, own = h.type === 'time' ? (x.ms || 0) >= h.mins * MIN : markDone(h, k);
+        const o = st.habits.get(h.id) || { h, done: 0, due: 0, days: new Set() };
+        if (!x.weekly) o.due++;
+        if (own) { o.done++; o.days.add(k); }
+        st.habits.set(h.id, o);
+      });
+      (idx.byDay.get(k) || []).forEach((sx) => {
+        const h = sx.hid && hab(sx.hid), dur = sx.end - sx.start;
+        const tk = h && h.type === 'time' ? h.id : '~';
+        st.time.set(tk, (st.time.get(tk) || 0) + dur);
+        if (!h && sx.other && sx.other !== 'sem nome') {
+          const nk = sx.other.toLowerCase(), o = st.others.get(nk) || { name: sx.other, n: 0, ms: 0 };
+          o.n++; o.ms += dur; st.others.set(nk, o);
+        }
+        if (sx.pomo) splitHours(sx.start, sx.end).forEach(([hr, ms]) => { st.hours[hr] += ms; });
+      });
+    });
+    st.pct = st.planDue ? Math.round((st.planFrac / st.planDue) * 100) : 0;
+    st.good = st.pct >= 50;
+    // hábito do período: o que mais foi feito (empate: o mais constante)
+    let best = null;
+    st.habits.forEach((o) => { if (o.done && (!best || o.done > best.done || (o.done === best.done && o.done / Math.max(1, o.due) > best.done / Math.max(1, best.due)))) best = o; });
+    st.best = best;
+    // melhor dia: hábitos feitos e tempo focado, os dois contam
+    let bd = null, bs = -1;
+    days.forEach((k) => { const d = st.byDay.get(k); const sc = (d.due ? d.done / d.due : 0) + (maxFocus ? d.tot / maxFocus : 0); if (sc > bs && (d.done || d.tot)) { bs = sc; bd = k; } });
+    st.bestDay = bd;
+    // maior sequência dentro do período
+    let run = 0, runStart = null, top = { n: 0, a: null, b: null };
+    days.forEach((k) => {
+      if (st.byDay.get(k).done > 0) { if (!run) runStart = k; run++; if (run > top.n) top = { n: run, a: runStart, b: k }; }
+      else run = 0;
+    });
+    st.run = top;
+    // a hora do pomodoro: a janela de 3 horas com mais foco
+    let hb = -1, hv = 0;
+    for (let i = 0; i <= 21; i++) { const v = st.hours[i] + st.hours[i + 1] + st.hours[i + 2]; if (v > hv) { hv = v; hb = i; } }
+    st.hour = hb;
+    st.other = [...st.others.values()].sort((a, b) => b.n - a.n || b.ms - a.ms)[0] || null;
+    // mês anterior, pra comparar
+    if (!P.year) {
+      const pk = monthKeyOf(addDays(P.start, -1)), pp = periodOf(pk);
+      let prev = 0, any = false;
+      for (let k = pp.start; k <= pp.end; k = addDays(k, 1)) if (k >= idx.first) { any = true; prev += dayTotal(idx, k); }
+      st.prev = any ? prev : null;
+    }
+    retroCache.set(ck, st);
+    return st;
+  }
+  function splitHours(a, b) {
+    const out = [];
+    while (a < b) { const d = new Date(a); d.setMinutes(60, 0, 0); const e = Math.min(b, d.getTime()); out.push([new Date(a).getHours(), e - a]); a = e; }
+    return out;
+  }
+  // os períodos que já fecharam e têm pelo menos um hábito feito
+  function closedRetros(idx) {
+    const out = [];
+    const lastMonth = monthKeyOf(addDays(idx.T.slice(0, 7) + '-01', -1));
+    for (let m = monthKeyOf(idx.first), n = 0; m <= lastMonth && n < 240; m = monthKeyOf(addDays(periodOf(m).end, 1)), n++) out.push(m);
+    for (let y = +idx.first.slice(0, 4); y < +idx.T.slice(0, 4); y++) out.push(String(y));
+    return out.filter((k) => retroStats(idx, k).has);
+  }
+  const retroOpen = (idx, key) => (key.length === 4 ? /^\d{4}$/.test(key) : /^\d{4}-\d{2}$/.test(key)) && periodOf(key).end < idx.T && key >= idx.first.slice(0, key.length) && retroStats(idx, key).has;
+  function retroCard(idx) {
+    const d = dateOf(idx.T);
+    if (d.getDate() > 7) return '';
+    const cands = [];
+    if (d.getMonth() === 0) cands.push(String(d.getFullYear() - 1));
+    cands.push(monthKeyOf(addDays(idx.T.slice(0, 7) + '-01', -1)));
+    const key = cands.find((k) => !S.seen[k] && retroOpen(idx, k));
+    if (!key) return '';
+    return `<div class="retrocard"><a href="#/retro/${key}"><span class="t"><span class="f15">${esc(periodOf(key).quem)} fechou.</span><span>a retrospectiva tá pronta pra ver e postar.</span></span><span class="v">ver</span></a><button type="button" class="flat" data-act="hideRetro" data-arg="${key}" aria-label="dispensar a retrospectiva">${svg(14, '0 0 18 18', '<path d="M4 4l10 10M14 4L4 14"/>')}</button></div>`;
+  }
+  function retroList(idx) {
+    if (!S.habits.length) return '';
+    const T = idx.T, Y = T.slice(0, 4);
+    const list = closedRetros(idx).map((k) => ({ k, end: periodOf(k).end })).sort((a, b) => (a.end === b.end ? a.k.length - b.k.length : a.end < b.end ? 1 : -1)).slice(0, 14);
+    const items = list.map(({ k }) => {
+      const st = retroStats(idx, k), P = st.P;
+      const verdict = !st.planDue ? 'fechou' : st.good ? 'pocou' : 'foi paia';
+      const meta = (st.focus ? hm(st.focus) + ' focado' : st.pct + '% do planejado') + ' · ' + verdict;
+      return { k, name: P.periodo, meta, open: true };
+    });
+    if (!items.some((x) => x.k.length === 7)) { const d = dateOf(T); items.push({ k: 'm' + T.slice(0, 7), name: MONF[d.getMonth()] + ' ' + Y, meta: 'abre em 1º de ' + MONF[(d.getMonth() + 1) % 12], open: false }); }
+    items.push({ k: 'y' + Y, name: Y, meta: 'abre em 1º de janeiro', open: false });
+    return `<h2 class="h2s mt36">retrospectivas</h2><p class="hint">cada mês e cada ano que fecha vira uma sequência de stories.</p>
+<ul class="list rlist">${items.map((x, i) => `<li class="li-in" data-k="r${x.k}" style="animation-delay:${i * 60}ms"><span class="m"><span class="f15"${x.open ? '' : ' style="color:var(--gray)"'}>${esc(x.name)}</span><span class="f13 gray">${esc(x.meta)}</span></span>${x.open ? `<a href="#/retro/${x.k}" class="ulink" aria-label="ver a retrospectiva de ${esc(x.name)}">ver</a>` : ''}</li>`).join('')}</ul>`;
+  }
+  // os stories, na ordem
+  function retroSlides(idx, key) {
+    const st = retroStats(idx, key), P = st.P, year = P.year;
+    const L = (...a) => a.filter(Boolean);
+    const em = year ? P.quem : P.quem;
+    const slides = [];
+    const full = year ? (P.Y % 4 === 0 && (P.Y % 100 !== 0 || P.Y % 400 === 0) ? 366 : 365) : dateOf(P.end).getDate();
+    const n = st.days.length;
+    slides.push({ kind: 'abre', aria: P.quem + ' no odia', big: P.quem + '\nno odia.', sub: (n === full ? full + ' dias.' : n + (n === 1 ? ' dia' : ' dias') + ' com o odia.') + ' vamos ver o que ficou.' });
+    if (st.focus) {
+      let cmp = '';
+      if (!year && st.prev) { const d = Math.round(((st.focus - st.prev) / st.prev) * 100); cmp = d === 0 ? 'igual ao mês anterior.' : Math.abs(d) + '% a ' + (d > 0 ? 'mais' : 'menos') + ' que o mês anterior.'; }
+      slides.push({ kind: 'num', aria: hm(st.focus) + ' de foco', kicker: 'tempo focado', size: 56, big: hm(st.focus), lines: L('de foco em ' + em + '.', hm(st.focus / n) + ' por dia, em média.', cmp) });
+      if (year) {
+        const mx = Math.max(...st.months), bi = st.months.indexOf(mx);
+        slides.push({ kind: 'meses', aria: 'o mês mais forte: ' + MONF[bi], kicker: 'o mês mais forte', size: 44, big: MONF[bi], lines: L(hm(mx) + ' focado.'), bars: st.months.map((v, i) => ({ l: 'jfmamjjasond'[i], r: v / mx, on: i === bi })) });
+      }
+    }
+    if (st.best) {
+      const b = st.best, wk = b.h.freq === 'weekly';
+      const line = wk ? 'feito em ' + b.done + (b.done === 1 ? ' dia.' : ' dias.') : 'feito em ' + b.done + ' de ' + b.due + ' dias.';
+      const s0 = { kind: year ? 'num' : 'dots', aria: (year ? 'o hábito do ano: ' : 'o hábito do mês: ') + b.h.name, kicker: year ? 'o hábito do ano' : 'o hábito do mês', size: 40, big: b.h.name, lines: L(line) };
+      if (!year) {
+        s0.dots = [];
+        for (let k = P.start; k <= P.end; k = addDays(k, 1)) {
+          const x = k >= idx.first ? habitDay(idx, b.h, k) : null;
+          s0.dots.push(b.days.has(k) ? 1 : x && x.shown ? 0 : -1);
+        }
+      }
+      slides.push(s0);
+    }
+    const rows = [...st.time.entries()].filter((e) => e[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 4);
+    if (rows.length) slides.push({ kind: 'rank', aria: 'onde foi o tempo', kicker: 'onde foi o tempo', rows: rows.map(([id, ms]) => ({ name: id === '~' ? 'outro' : ((hab(id) || {}).name || 'hábito'), val: hm(ms), r: ms / rows[0][1] })) });
+    if (!year && st.bestDay) {
+      const d = st.byDay.get(st.bestDay), dd = dateOf(st.bestDay);
+      slides.push({ kind: 'num', aria: 'o melhor dia: ' + dayName(st.bestDay), kicker: 'o melhor dia', size: 44, big: dd.getDate() + ' de\n' + MONF[dd.getMonth()], lines: L(d.tot ? hm(d.tot) + ' focado.' : '', d.due ? d.done + ' de ' + d.due + ' hábitos feitos.' : '') });
+    }
+    if (year) {
+      const heat = [], ws = weekStart(P.start);
+      for (let i = 0; i < 371; i++) {
+        const k = addDays(ws, i);
+        let lv = -1;
+        if (k >= P.start && k <= P.end) {
+          const d = st.byDay.get(k);
+          lv = !d || !d.due || !d.done ? 0 : d.done / d.due <= 1 / 3 ? 1 : d.done / d.due <= 2 / 3 ? 2 : 3;
+        }
+        heat.push(lv);
+      }
+      slides.push({ kind: 'heat', aria: st.doneDays + ' dias com hábito feito', kicker: 'o ano inteiro', size: 44, big: st.doneDays + (st.doneDays === 1 ? ' dia' : ' dias'), lines: L('com pelo menos um hábito feito.'), heat });
+    }
+    if (st.run.n >= 2) {
+      const a = dateOf(st.run.a), b = dateOf(st.run.b);
+      const range = a.getMonth() === b.getMonth() ? 'de ' + a.getDate() + ' a ' + b.getDate() + ' de ' + MONF[b.getMonth()] + '.' : 'de ' + dayName(st.run.a) + ' a ' + dayName(st.run.b) + '.';
+      const s1 = { kind: year ? 'num' : 'cal', aria: st.run.n + ' dias seguidos', kicker: 'maior sequência', size: 44, big: st.run.n + ' dias\nseguidos', lines: L(range) };
+      if (!year) {
+        s1.cal = [];
+        for (let i = 0; i < dow(P.start); i++) s1.cal.push(null);
+        for (let k = P.start; k <= P.end; k = addDays(k, 1)) {
+          const d = st.byDay.get(k);
+          s1.cal.push(k >= st.run.a && k <= st.run.b ? 2 : d && d.done ? 1 : 0);
+        }
+      }
+      slides.push(s1);
+    }
+    if (st.pomos) {
+      slides.push({ kind: 'num', aria: st.pomos + ' pomodoros', kicker: 'pomodoros', size: 56, big: st.pomos.toLocaleString('pt-BR'), lines: L((st.pomos === 1 ? 'pomodoro em ' : 'pomodoros em ') + em + '.', hm(st.pomoMs) + ' de foco no pomodoro.', !year && st.pomos >= 3 && st.hour >= 0 ? 'sua hora: das ' + st.hour + 'h às ' + (st.hour + 3) + 'h.' : '') });
+    }
+    if (!year && st.other && st.other.n >= 2) {
+      slides.push({ kind: 'num', aria: 'fora dos hábitos: ' + st.other.name, kicker: 'fora dos hábitos', size: 44, big: st.other.name, lines: L('apareceu ' + st.other.n + ' vezes como "outro".', hm(st.other.ms) + ' no total.', 'já não é um hábito?') });
+    }
+    const big = st.planDue ? P.quem + (st.good ? '\npocou.' : '\nfoi paia.') : P.quem + '\nfechou.';
+    slides.push({ kind: 'fecha', aria: big.replace('\n', ' '), big, lines: L(st.planDue ? st.pct + '% do planejado.' : '', P.next + ' começa em branco.') });
+    return slides;
+  }
+  function retroSize() {
+    const vw = Math.min(window.innerWidth || 390, 430), vh = window.innerHeight || 844;
+    return Math.max(180, Math.floor(Math.min(vw - 80, ((vh - 250) * 9) / 16)));
+  }
+  function vRetro(idx) {
+    const r = ui.retro, slides = retroSlides(idx, r.key), n = slides.length;
+    r.i = clamp(r.i, 0, n - 1);
+    r.n = n;
+    const P = periodOf(r.key), sl = slides[r.i], rw = retroSize();
+    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    const segs = slides.map((_, i) => `<span><i class="${i < r.i ? 'full' : i === r.i ? 'now' + (r.flip ? ' b' : '') : ''}"></i></span>`).join('');
+    return `<main class="retro" data-k="retro-${r.key}" style="--rw:${rw}px"><div class="col2">
+<div class="segs" aria-hidden="true">${segs}</div>
+<div class="rhead"><span>retrospectiva · ${esc(P.periodo)}</span><button type="button" data-act="back" aria-label="fechar">${I.close}</button></div>
+<div class="stage${r.fundo === 'sem' ? ' sem' : ''}"><canvas id="retrocv" width="${Math.round(rw * dpr)}" height="${Math.round((rw * 16 / 9) * dpr)}" role="img" aria-label="story ${r.i + 1} de ${n}: ${esc(sl.aria)}"></canvas>
+<button type="button" class="tapl flat" data-act="retroGo" data-arg="-1" aria-label="story anterior"${r.i ? '' : ' disabled'}></button><button type="button" class="tapr flat" data-act="retroGo" data-arg="1" aria-label="próximo story"${r.i < n - 1 ? '' : ' disabled'}></button></div>
+${segGroup('c3 sm rseg', [['preto', 'preto'], ['branco', 'branco'], ['sem', 'sem fundo']], r.fundo, 'retroFundo', ' role="group" aria-label="fundo da imagem"')}
+<div class="rbtns"><button type="button" class="a" data-act="retroSave">${r.saved === 'um' ? 'salvo' : 'salvar este'}</button><button type="button" class="b" data-act="retroSaveAll">${r.saved === 'todos' ? 'salvos os ' + n : 'salvar os ' + n}</button></div>
+</div></main>`;
+  }
 
   // ─────────────────────────── tela: primeiro uso
 
@@ -420,7 +644,7 @@
     return `<main class="scr vz" data-k="vazio">
 <header class="vzhead"><span class="brand">odia</span><span class="f13 gray">${esc(dateLong(idx.T))}</span></header>
 <section class="vzmain">
-<svg width="56" height="56" viewBox="0 0 56 56" fill="none" aria-hidden="true"><circle cx="28" cy="28" r="22" stroke="#D6D6D6" stroke-width="1.5"/><circle cx="28" cy="6" r="4" fill="#111111"/></svg>
+<svg width="56" height="56" viewBox="0 0 56 56" fill="none" aria-hidden="true"><circle cx="28" cy="28" r="22" style="stroke:var(--out)" stroke-width="1.5"/><g class="orbit"><circle cx="28" cy="6" r="4" fill="currentColor"/></g></svg>
 <h1>o dia está<br>em branco.</h1>
 <p>escolha uma coisa pra repetir.<br>só uma já é um começo.</p>
 </section>
@@ -434,7 +658,7 @@ ${isStandalone() ? '' : '<p class="vzinstall">instala o odia na tela de início 
 
   // ─────────────────────────── tela: hoje
 
-  function timeItem(idx, x, k, live) {
+  function timeItem(idx, x, k, live, i) {
     const h = x.h, goal = h.mins * MIN, ms = x.ms;
     const run = live && S.running && S.running.hid === h.id;
     const own = ms >= goal;
@@ -448,12 +672,12 @@ ${isStandalone() ? '' : '<p class="vzinstall">instala o odia na tela de início 
     }
     const pct = Math.min(100, (ms / goal) * 100).toFixed(1);
     const btn = live
-      ? `<button type="button" class="play${run ? ' on' : ''}" data-act="toggleRun" data-arg="${h.id}" aria-label="${(run ? 'pausar ' : 'iniciar ') + esc(h.name)}">${run ? I.pause : I.play}</button>`
-      : `<a href="#/tempo?h=${h.id}&d=1" class="plus" aria-label="adicionar tempo em ${esc(h.name)}">+</a>`;
-    return `<li class="ti" data-k="${h.id}"><div class="ti-row">
+      ? `<button type="button" class="play${run ? ' on' : ''}" data-act="toggleRun" data-arg="${h.id}" aria-label="${(run ? 'pausar ' : 'iniciar ') + esc(h.name)}">${run ? '<span class="pulse" aria-hidden="true"></span>' + I.pause : I.play}</button>`
+      : `<a href="#/tempo?h=${h.id}&d=${ui.back}" class="plus" aria-label="adicionar tempo em ${esc(h.name)}">+</a>`;
+    return `<li class="ti li-in" data-k="${h.id}" style="animation-name:${ui.enter};animation-delay:${i * 45}ms"><div class="ti-row">
 <a href="#/editar/${h.id}" class="nm${x.done && !run ? ' done' : ''}"><span class="n">${esc(h.name)}</span><span class="s">${esc(base + ' · ' + tail)}</span></a>
 <span class="clock tnum">${run ? clk(ms) : hm(ms)}</span>${btn}</div>
-<div class="bar"><span style="width:${pct}%"></span></div></li>`;
+<div class="bar"><span style="width:${pct}%;animation-delay:${i * 45}ms"></span></div></li>`;
   }
   function habSub(idx, x, k) {
     const h = x.h;
@@ -463,32 +687,35 @@ ${isStandalone() ? '' : '<p class="vzinstall">instala o odia na tela de início 
     const st = habitStreak(idx, h, k);
     return (pre || 'todo dia') + (st >= 2 ? ' · ' + st + ' dias seguidos' : '');
   }
-  function habItem(idx, x, k) {
+  function habItem(idx, x, k, i) {
     const h = x.h, v = x.v || 0, isC = h.type === 'count';
     const label = isC ? 'somar 1 em ' + h.name + ', ' + v + ' de ' + h.target : (x.done ? 'desmarcar ' : 'marcar ') + h.name;
-    const inner = x.done ? I.check : (isC ? v + '/' + h.target : '');
-    return `<li class="hi" data-k="${h.id}"><a href="#/editar/${h.id}" class="nm${x.done ? ' done' : ''}"><span class="n">${esc(h.name)}</span><span class="s">${esc(habSub(idx, x, k))}</span></a>${isC && v > 0 ? `<button type="button" class="dec" data-act="dec" data-arg="${h.id}" aria-label="tirar 1 de ${esc(h.name)}">−</button>` : ''}<button type="button" class="circ${x.done ? ' on' : ''}" data-act="tap" data-arg="${h.id}" aria-pressed="${x.done}" aria-label="${esc(label)}">${inner}</button></li>`;
+    const inner = x.done ? I.check : (isC ? `<span class="bump" style="animation-name:${v % 2 ? 'odia-bump' : 'odia-bump2'}">${v}/${h.target}</span>` : '');
+    return `<li class="hi li-in" data-k="${h.id}" style="animation-name:${ui.enter};animation-delay:${i * 45}ms"><a href="#/editar/${h.id}" class="nm${x.done ? ' done' : ''}"><span class="n">${esc(h.name)}</span><span class="s">${esc(habSub(idx, x, k))}</span></a>${isC && v > 0 ? `<button type="button" class="dec" data-act="dec" data-arg="${h.id}" aria-label="tirar 1 de ${esc(h.name)}">−</button>` : ''}<button type="button" class="circ${x.done ? ' on' : ''}" data-act="tap" data-arg="${h.id}" aria-pressed="${x.done}" aria-label="${esc(label)}">${inner}</button></li>`;
   }
   function vHoje(idx) {
-    const k = ui.past ? idx.Y : idx.T;
+    const b = ui.back, word = WORD[b];
+    const k = addDays(idx.T, -b);
     const sum = daySummary(idx, k);
     const timed = sum.shown.filter((x) => x.h.type === 'time');
     const rest = sum.shown.filter((x) => x.h.type !== 'time');
     const streak = streakRun(idx, k).length;
-    const label = (ui.past ? 'ontem, ' : '') + dateLong(k);
+    const label = (b ? word + ', ' : '') + dateLong(k);
+    const anim = `style="animation-name:${ui.enter}"`;
     let out = `<main class="scr" data-k="hoje">
-<header class="top"><span class="brand">odia</span><span class="icons"><a href="#/exportar" class="ib" aria-label="exportar o dia">${I.export}</a><a href="#/ajustes" class="ib" aria-label="ajustes">${I.sliders}</a></span></header>
-${ui.past ? '<div class="pastbar"><span>editando ontem</span><button type="button" data-act="today">voltar pra hoje</button></div>' : ''}
+<header class="top"><span class="brand">odia</span><span class="icons">${storyBtn()}<a href="#/ajustes" class="ib" aria-label="ajustes">${I.sliders}</a></span></header>
+${b ? '' : retroCard(idx)}
+${b ? `<div class="pastbar in"><span>editando ${word}</span><button type="button" data-act="today">voltar pra hoje</button></div>` : ''}
 <section class="dayhead"><div class="daynav">
-<button type="button" class="ib" data-act="yesterday" aria-label="ver ontem"${ui.past ? ' disabled' : ''}>${I.left(16)}</button>
-<span class="f13 gray">${esc(label)}</span>
-<button type="button" class="ib" data-act="today" aria-label="voltar pra hoje"${ui.past ? '' : ' disabled'}>${I.right(16)}</button>
-</div><span class="big64 tnum">${hm(dayTotal(idx, k))}</span><span class="f15 gray">${ui.past ? 'focado ontem' : 'focado hoje'}</span></section>
+<button type="button" class="ib" data-act="dayBack" aria-label="dia anterior"${b >= 2 ? ' disabled' : ''}>${I.left(16)}</button>
+<span class="f13 gray enter" ${anim}>${esc(label)}</span>
+<button type="button" class="ib" data-act="dayFwd" aria-label="dia seguinte"${b ? '' : ' disabled'}>${I.right(16)}</button>
+</div><span class="big64 tnum enter" ${anim}>${hm(dayTotal(idx, k))}</span><span class="f15 gray">focado ${word}</span></section>
 <div class="stats"><div class="stat"><b class="tnum">${sum.done}/${sum.due}</b><span>hábitos</span></div><div class="stat"><b class="tnum">${idx.pomos.get(k) || 0}</b><span>pomodoros</span></div><div class="stat"><b class="tnum">${streak}</b><span>dias seguidos</span></div></div>
 <div class="lhead"><h2>hábitos · ${sum.done} de ${sum.due}</h2><a href="#/novo">+ hábito</a></div>
-<ul class="list">${timed.map((x) => timeItem(idx, x, k, !ui.past)).join('')}${rest.map((x) => habItem(idx, x, k)).join('')}</ul>`;
-    if (sum.off.length) out += `<p class="offline">${ui.past ? 'ontem foi folga de: ' : 'hoje é folga de: '}${esc(sum.off.map((x) => x.h.name).join(', '))}</p>`;
-    if (sum.closed.length) out += `<p class="offline">semana fechada: ${esc(sum.closed.map((x) => x.h.name).join(', '))}</p>`;
+<ul class="list">${timed.map((x, i) => timeItem(idx, x, k, !b, i)).join('')}${rest.map((x, i) => habItem(idx, x, k, timed.length + i)).join('')}</ul>`;
+    if (sum.off.length) out += `<p class="offline fade">${b ? word + ' foi folga de: ' : 'hoje é folga de: '}${esc(sum.off.map((x) => x.h.name).join(', '))}</p>`;
+    if (sum.closed.length) out += `<p class="offline fade">semana fechada: ${esc(sum.closed.map((x) => x.h.name).join(', '))}</p>`;
     return out + '</main>' + nav('hoje');
   }
 
@@ -505,6 +732,9 @@ ${ui.past ? '<div class="pastbar"><span>editando ontem</span><button type="butto
     const blocked = isOther && isFocus && !p.running && !p.other.trim();
     const inSet = p.phase === 'long' ? c.every : p.cycle % c.every;
     const C = 2 * Math.PI * 100;
+    const jump = ui.lastProg != null && prog < ui.lastProg - 0.0001;
+    ui.lastProg = prog;
+    const tr = jump ? 'none' : 'transform .5s linear';
     const secs = Math.ceil(left / 1000);
     const tgtName = isOther ? (p.other.trim() || 'outro') : ((hab(tg) || {}).name || '');
     const phaseLabel = isFocus ? 'foco · ' + tgtName : (p.phase === 'short' ? 'pausa curta' : 'pausa longa');
@@ -514,7 +744,7 @@ ${ui.past ? '<div class="pastbar"><span>editando ontem</span><button type="butto
 <header class="top"><span class="brand">odia</span><button type="button" class="ib ib-r" data-act="openPomo" aria-label="ajustes do pomodoro" aria-expanded="${ui.focoSheet}">${I.sliders}</button></header>`;
     if (S.running) {
       const rh = hab(S.running.hid);
-      out += `<a href="#/hoje" data-tab class="runbanner"><span class="dot6"></span><span class="t"><span class="f14">${esc(rh ? rh.name : '')} rodando no hoje · <span class="tnum">${clk(dayMs(idx, S.running.hid, idx.T))}</span></span><span class="f13 gray">começar o foco pausa ele</span></span></a>`;
+      out += `<a href="#/hoje" data-tab class="runbanner in"><span class="dot6 live"></span><span class="t"><span class="f14">${esc(rh ? rh.name : '')} rodando no hoje · <span class="tnum">${clk(dayMs(idx, S.running.hid, idx.T))}</span></span><span class="f13 gray">começar o foco pausa ele</span></span></a>`;
     }
     out += `<div class="foco-for"><span class="lbl">o foco conta pra</span>
 <div class="scrollx" role="group" aria-label="hábito de tempo">${th.map((h) => chip(tg === h.id, h.name, 'pomoTarget', h.id)).join('')}${chip(isOther, 'outro', 'pomoTarget', 'outro')}</div>`;
@@ -527,9 +757,9 @@ ${rec.length ? `<div class="recent"><span class="f13 gray">recentes:</span>${rec
     }
     out += `</div>
 <div class="ring"><svg width="200" height="200" viewBox="0 0 220 220" fill="none" aria-hidden="true">
-<circle cx="110" cy="110" r="100" stroke="#EBEBEB" stroke-width="1.5"/>
-<circle cx="110" cy="110" r="100" stroke="#111111" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="${(C * prog).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 110 110)"/>
-<circle cx="${(110 + 100 * Math.sin(2 * Math.PI * prog)).toFixed(1)}" cy="${(110 - 100 * Math.cos(2 * Math.PI * prog)).toFixed(1)}" r="6" fill="#111111"/></svg>
+<circle cx="110" cy="110" r="100" style="stroke:var(--line)" stroke-width="1.5"/>
+<circle cx="110" cy="110" r="100" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="${(C * prog).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 110 110)" style="transition:${jump ? 'none' : 'stroke-dasharray .5s linear'}"/>
+<g class="fdot" style="transform:rotate(${(360 * prog).toFixed(2)}deg);transition:${tr}"><circle cx="110" cy="10" r="6" fill="currentColor"/></g></svg>
 <div class="in" role="timer"><span class="f14">${esc(phaseLabel)}</span><span class="clock52 tnum">${p2(Math.floor(secs / 60))}:${p2(secs % 60)}</span>
 <div class="cdots" aria-label="${inSet} de ${c.every} focos até a pausa longa">${Array.from({ length: c.every }, (_, i) => `<span class="${i < inSet ? 'on' : ''}"></span>`).join('')}</div>
 <span class="f13 gray">${status}</span></div></div>
@@ -546,7 +776,7 @@ ${rec.length ? `<div class="recent"><span class="f13 gray">recentes:</span>${rec
 <label class="field">pausa curta<input class="uline tnum" type="number" inputmode="numeric" min="1" max="60" value="${c.short}" data-change="pomoCfg" data-f="short" data-max="60"></label>
 <label class="field">pausa longa<input class="uline tnum" type="number" inputmode="numeric" min="1" max="90" value="${c.long}" data-change="pomoCfg" data-f="long" data-max="90"></label>
 </div></fieldset>
-<div style="border-top:1px solid #EBEBEB">
+<div style="border-top:1px solid var(--line)">
 <div class="srow"><span>pausa longa a cada ${c.every} focos</span><span class="pm"><button type="button" class="round" data-act="pomoEvery" data-arg="-1" aria-label="menos focos">−</button><button type="button" class="round" data-act="pomoEvery" data-arg="1" aria-label="mais focos">+</button></span></div>
 ${tg('autoBreak', 'começar a pausa sozinho')}${tg('autoFocus', 'começar o próximo foco sozinho')}
 </div>
@@ -586,8 +816,8 @@ ${tg('autoBreak', 'começar a pausa sozinho')}${tg('autoFocus', 'começar o pró
       const on = k === sel;
       const segs = future ? [] : [...th.map((h) => [dayMs(idx, h.id, k), h.color || PAL[0]]), [dayMs(idx, '~', k), OUT]].filter((g) => g[0] > 0);
       const d = dateOf(k);
-      return `<button type="button" class="col${on ? ' on' : ''}" data-act="selDay" data-arg="${k}" aria-pressed="${on}" aria-label="${DFULL[i]}, ${hm(tots[i])}"${future ? ' disabled' : ''}>
-<span class="area">${!future && plan[i] ? `<span class="goal" style="bottom:${Math.round((plan[i] / max) * HH)}px"></span>` : ''}${segs.map((g) => `<span class="sg" style="height:${Math.max(3, Math.round((g[0] / max) * HH))}px;background:${g[1]}"></span>`).join('')}</span>
+      return `<button type="button" class="col${on ? ' on' : ''}" data-k="c${i}" data-act="selDay" data-arg="${k}" aria-pressed="${on}" aria-label="${DFULL[i]}, ${hm(tots[i])}"${future ? ' disabled' : ''}>
+<span class="area">${!future && plan[i] ? `<span class="goal" style="bottom:${Math.round((plan[i] / max) * HH)}px"></span>` : ''}${segs.map((g, j) => `<span class="sg" style="height:${Math.max(3, Math.round((g[0] / max) * HH))}px;background:${g[1]};animation-name:${ui.grow};animation-delay:${i * 55 + j * 30}ms"></span>`).join('')}</span>
 <span class="lb${cur && k === T ? ' today' : ''}">${DS[i]} ${d.getDate()}</span></button>`;
     }).join('');
     // totais da semana
@@ -610,12 +840,12 @@ ${tg('autoBreak', 'começar a pausa sozinho')}${tg('autoFocus', 'começar o pró
     const pct = goalTot ? Math.round((habTot / goalTot) * 100) : 0;
     // sessões do dia
     const list = (idx.byDay.get(sel) || []).slice().sort((a, b) => a.start - b.start);
-    const sess = list.length ? list.map((s) => {
+    const sess = list.length ? list.map((s, si) => {
       const h = s.hid && hab(s.hid);
       const shade = h && h.type === 'time' ? (h.color || PAL[0]) : OUT;
       const when = hhmm(s.start) + '–' + (s.live ? 'agora · rodando' : (s.end === startMs(addDays(keyAt(s.start), 1)) ? '00:00' : hhmm(s.end))) + (s.pomoDone ? ' · 1 pomodoro' : '');
-      return `<li class="sess" data-k="${s.id}"><span class="dot8" style="background:${shade}"></span><span class="m"><span class="n">${esc(sessName(s))}</span><span class="s">${when}</span></span><span class="d tnum">${hm(s.end - s.start)}</span>${s.live ? '' : `<a href="#/sessao/${s.id}" class="e">editar</a>`}</li>`;
-    }).join('') : '<li class="sess"><span class="dot8" style="background:#EBEBEB"></span><span class="m"><span class="n">nenhuma sessão</span><span class="s">dia em branco</span></span></li>';
+      return `<li class="sess li-in" data-k="${s.id}" style="animation-name:${ui.sessEnter};animation-delay:${si * 45}ms"><span class="dot8" style="background:${shade}"></span><span class="m"><span class="n">${esc(sessName(s))}</span><span class="s">${when}</span></span><span class="d tnum">${hm(s.end - s.start)}</span>${s.live ? '' : `<a href="#/sessao/${s.id}" class="e">editar</a>`}</li>`;
+    }).join('') : '<li class="sess"><span class="dot8" style="background:var(--line)"></span><span class="m"><span class="n">nenhuma sessão</span><span class="s">dia em branco</span></span></li>';
     // fora dos hábitos
     const others = new Map();
     keys.forEach((k) => (idx.byDay.get(k) || []).forEach((s) => {
@@ -635,31 +865,31 @@ ${tg('autoBreak', 'começar a pausa sozinho')}${tg('autoFocus', 'começar o pró
       const k = addDays(hs, i);
       let fill;
       if (k > T) fill = 'transparent';
-      else if (k < idx.first) fill = '#F5F5F5';
+      else if (k < idx.first) fill = 'var(--soft2)';
       else {
         const s = daySummary(idx, k);
-        if (!s.due) fill = '#F5F5F5';
-        else if (!s.done) fill = '#E3E3E3';
-        else { const r = s.done / s.due; fill = r <= 1 / 3 ? '#A8A8A8' : r <= 2 / 3 ? '#616161' : '#111111'; }
+        if (!s.due) fill = 'var(--soft2)';
+        else if (!s.done) fill = 'var(--h1)';
+        else { const r = s.done / s.due; fill = r <= 1 / 3 ? 'var(--h2)' : r <= 2 / 3 ? 'var(--h3)' : 'var(--ink)'; }
       }
-      heat += `<span style="background:${fill}"></span>`;
+      heat += `<span style="background:${fill};animation-delay:${(Math.floor(i / 7) + (i % 7)) * 18}ms"></span>`;
     }
     const legend = th.map((h) => `<span><span class="sw10" style="background:${h.color || PAL[0]}"></span>${esc(h.name)}</span>`).join('');
     const label = cur ? 'esta semana' : ui.weekOff === -1 ? 'semana passada' : 'há ' + -ui.weekOff + ' semanas';
     let runChip = '';
     if (S.running) {
       const rh = hab(S.running.hid), c = clk(dayMs(idx, S.running.hid, T));
-      runChip = `<a href="#/hoje" data-tab class="runchip" aria-label="${esc(rh ? rh.name : '')} rodando, ${c}. abrir o hoje"><span class="dot6"></span><span class="t">${esc(rh ? rh.name : '')}</span><span class="tnum">· ${c}</span></a>`;
+      runChip = `<a href="#/hoje" data-tab class="runchip" aria-label="${esc(rh ? rh.name : '')} rodando, ${c}. abrir o hoje"><span class="dot6 live"></span><span class="t">${esc(rh ? rh.name : '')}</span><span class="tnum">· ${c}</span></a>`;
     }
     return `<main class="scr" data-k="ritmo">
-<header class="top"><span class="brand">odia</span><span class="icons">${runChip}<a href="#/exportar" class="ib" aria-label="exportar o dia">${I.export}</a></span></header>
+<header class="top"><span class="brand">odia</span><span class="icons">${runChip}${storyBtn()}</span></header>
 <div class="weeknav"><button type="button" class="ib ib-l" data-act="weekPrev" aria-label="semana anterior"${ws <= firstWeek ? ' disabled' : ''}>${I.left(18)}</button>
 <span class="c"><span class="f15">${label}</span><span class="f13 gray">${dayMon(ws)} – ${dayMon(we)}</span></span>
 <button type="button" class="ib ib-r" data-act="weekNext" aria-label="próxima semana"${cur ? ' disabled' : ''}>${I.right(18)}</button></div>
 <section class="wtotal"><span class="big52 tnum">${hm(weekAll)}</span><span class="f15 gray">${goalTot ? 'focado na semana · ' + pct + '% das ' + hm(goalTot) + ' planejadas' : 'focado na semana'}</span></section>
 <div class="chart">${cols}</div>
 <div class="legend">${legend}<span><span class="sw10" style="background:${OUT}"></span>outro</span><span><span class="dash12"></span>planejado no dia</span></div>
-<div class="shead"><h2>sessões de ${sel === T ? 'hoje' : sel === idx.Y ? 'ontem' : DFULL[dow(sel)]}</h2><a href="#/tempo${sel === idx.Y ? '?d=1' : ''}">+ tempo</a></div>
+<div class="shead"><h2>sessões de ${sel === T ? 'hoje' : sel === idx.Y ? 'ontem' : sel === idx.Y2 ? 'anteontem' : DFULL[dow(sel)]}</h2><a href="#/tempo${sel === idx.Y ? '?d=1' : sel === idx.Y2 ? '?d=2' : ''}">+ tempo</a></div>
 <p class="hint">toque num dia do gráfico pra trocar.</p>
 <ul class="list">${sess}</ul>
 <h2 class="h2s mt36">tempo na semana</h2>
@@ -668,8 +898,9 @@ ${tg('autoBreak', 'começar a pausa sozinho')}${tg('autoFocus', 'começar o pró
 <h2 class="h2s mt36">tempo fora dos hábitos</h2>
 <p class="hint">o que você anotou como "outro" no foco. se repete, talvez já seja um hábito.</p>
 <ul class="list">${othHtml}</ul>
-<div class="heathead"><h2 class="h2s">hábitos feitos · 20 semanas</h2><span class="lg">menos<i style="background:#E3E3E3"></i><i style="background:#A8A8A8"></i><i style="background:#616161"></i><i style="background:#111111"></i>mais</span></div>
-<div class="heat" role="img" aria-label="hábitos feitos nas últimas 20 semanas, cada quadrado é um dia; quanto mais escuro, mais hábitos feitos">${heat}</div>
+<div class="heathead"><h2 class="h2s">hábitos feitos · 20 semanas</h2><span class="lg">menos<i style="background:var(--h1)"></i><i style="background:var(--h2)"></i><i style="background:var(--h3)"></i><i style="background:var(--ink)"></i>mais</span></div>
+<div class="heat" role="img" aria-label="hábitos feitos nas últimas 20 semanas, cada quadrado é um dia; quanto mais forte, mais hábitos feitos">${heat}</div>
+${retroList(idx)}
 </main>${nav('ritmo')}`;
   }
 
@@ -694,16 +925,16 @@ ${tg('autoBreak', 'começar a pausa sozinho')}${tg('autoFocus', 'começar o pró
 ${closeHead(edit ? 'editar hábito' : 'novo hábito', edit ? '<button type="button" class="txtbtn" data-act="askRemove">excluir</button>' : '')}
 <form class="form" onsubmit="return false" novalidate>
 <div class="namef"><label for="nome">o que você quer repetir</label><input id="nome" class="uline" type="text" value="${esc(f.name)}" data-input="formText" data-f="name" placeholder="ex: ler 20 páginas" maxlength="80" autocomplete="off" enterkeyhint="done"></div>
-<fieldset><legend class="lg13">como conta</legend><div class="seg c3">${TYPES.map(([v, l]) => segBtn(f.type === v, l, 'formType', v)).join('')}</div></fieldset>`;
-    if (f.type === 'count') out += `<div class="cnt"><span class="l"><span class="f13 gray">por dia</span><span class="f20">${f.target === 1 ? '1 vez' : f.target + ' vezes'}</span></span><span class="pm"><button type="button" class="round" data-act="formTarget" data-arg="-1" aria-label="menos">−</button><button type="button" class="round" data-act="formTarget" data-arg="1" aria-label="mais">+</button></span></div>`;
-    if (isTime) out += `<fieldset><legend class="lg13">tempo por dia</legend><div class="hmrow">
+<fieldset><legend class="lg13">como conta</legend>${segGroup('c3', TYPES, f.type, 'formType')}</fieldset>`;
+    if (f.type === 'count') out += `<div class="cnt in"><span class="l"><span class="f13 gray">por dia</span><span class="f20">${f.target === 1 ? '1 vez' : f.target + ' vezes'}</span></span><span class="pm"><button type="button" class="round" data-act="formTarget" data-arg="-1" aria-label="menos">−</button><button type="button" class="round" data-act="formTarget" data-arg="1" aria-label="mais">+</button></span></div>`;
+    if (isTime) out += `<fieldset class="in"><legend class="lg13">tempo por dia</legend><div class="hmrow">
 <label><input class="uline tnum" type="number" inputmode="numeric" min="0" max="23" value="${f.h}" data-input="formNum" data-change="formNumDone" data-f="h" data-max="23" aria-label="horas">h</label>
 <label><input class="uline tnum" type="number" inputmode="numeric" min="0" max="59" value="${f.m}" data-input="formNum" data-change="formNumDone" data-f="m" data-max="59" aria-label="minutos">min</label></div></fieldset>`;
-    out += `<fieldset><legend class="lg13">quando</legend><div class="seg c3">${FREQS.map(([v, l]) => segBtn(f.freq === v, l, 'formFreq', v)).join('')}</div></fieldset>`;
-    if (f.freq === 'days') out += `<div class="days7">${DS.map((l, i) => `<button type="button" class="${f.days.includes(i) ? 'on' : ''}" data-act="formDay" data-arg="${i}" aria-pressed="${f.days.includes(i)}" aria-label="${DFULL[i]}">${l}</button>`).join('')}</div>`;
-    if (f.freq === 'weekly') out += `<div class="cnt"><span class="f20">${f.perWeek} ${f.perWeek === 1 ? 'vez' : 'vezes'} por semana</span><span class="pm"><button type="button" class="round" data-act="formPer" data-arg="-1" aria-label="menos">−</button><button type="button" class="round" data-act="formPer" data-arg="1" aria-label="mais">+</button></span></div>`;
-    if (isTime) out += `<div class="wbox"><span class="r"><span class="f13 gray">na semana</span><span class="v tnum">${total ? hm(total) : '—'}</span></span><p class="f13 gray lh">${timeRule}</p></div>`;
-    out += `</form><div class="foot">${why ? `<p class="why" role="status">${why}</p>` : ''}<button type="button" class="btn" data-act="saveHabit"${why ? ' disabled' : ''}>salvar</button></div></main>`;
+    out += `<fieldset><legend class="lg13">quando</legend>${segGroup('c3', FREQS, f.freq, 'formFreq')}</fieldset>`;
+    if (f.freq === 'days') out += `<div class="days7 in">${DS.map((l, i) => `<button type="button" class="${f.days.includes(i) ? 'on' : ''}" data-act="formDay" data-arg="${i}" aria-pressed="${f.days.includes(i)}" aria-label="${DFULL[i]}">${l}</button>`).join('')}</div>`;
+    if (f.freq === 'weekly') out += `<div class="cnt in"><span class="f20">${f.perWeek} ${f.perWeek === 1 ? 'vez' : 'vezes'} por semana</span><span class="pm"><button type="button" class="round" data-act="formPer" data-arg="-1" aria-label="menos">−</button><button type="button" class="round" data-act="formPer" data-arg="1" aria-label="mais">+</button></span></div>`;
+    if (isTime) out += `<div class="wbox in"><span class="r"><span class="f13 gray">na semana</span><span class="v tnum">${total ? hm(total) : '—'}</span></span><p class="f13 gray lh">${timeRule}</p></div>`;
+    out += `</form><div class="foot">${why ? `<p class="why fade" role="status">${why}</p>` : ''}<button type="button" class="btn" data-act="saveHabit"${why ? ' disabled' : ''}>salvar</button></div></main>`;
     if (edit && ui.confirm === 'habit') {
       out += sheet('del-t', `<h2 id="del-t">tirar ${esc(f.name.trim() || 'esse hábito')}?</h2>
 <p>arquivar tira do hoje e guarda o que você já fez no ritmo. excluir apaga o histórico junto e não dá pra desfazer.</p>
@@ -726,7 +957,8 @@ ${closeHead(edit ? 'editar hábito' : 'novo hábito', edit ? '<button type="butt
     const arch = S.habits.filter((h) => h.archived).length;
     const b = backupLine(idx.T);
     let out = `<main class="scr modal" data-k="ajustes">${backHead()}<h1 class="h1">ajustes</h1>
-<fieldset style="margin-top:28px"><legend class="lg13">perguntar "ainda tá aí?" quando um tempo passar de</legend>
+<fieldset style="margin-top:28px"><legend class="lg13">aparência</legend>${segGroup('c3', [['sistema', 'sistema'], ['claro', 'claro'], ['escuro', 'escuro']], S.settings.tema, 'setTema', ' role="group" aria-label="aparência"')}</fieldset>
+<fieldset style="margin-top:24px"><legend class="lg13">perguntar "ainda tá aí?" quando um tempo passar de</legend>
 <div class="idles">${[[0, 'nunca'], [60, '1h'], [120, '2h'], [180, '3h']].map(([v, l]) => chip(S.settings.idle === v, l, 'setIdle', v)).join('')}</div>
 <p class="f13 gray lh" style="margin-top:10px">a pergunta aparece quando você abrir o odia de novo.</p></fieldset>
 <div class="rows">
@@ -735,7 +967,7 @@ ${closeHead(edit ? 'editar hábito' : 'novo hábito', edit ? '<button type="butt
 </div>
 <section style="margin-top:28px"><h2 class="h2s" style="margin-bottom:6px">seus dados</h2>
 <p class="f14 gray lh" style="margin-bottom:4px">ficam só neste aparelho. perdeu o celular, perdeu o histórico.</p>
-<p class="f15 lh" style="margin-bottom:12px;color:${b.ink ? '#111111' : '#767676'}">${b.txt}</p>
+<p class="f15 lh" style="margin-bottom:12px;color:${b.ink ? 'var(--ink)' : 'var(--gray)'}">${b.txt}</p>
 <div class="grid2"><button type="button" class="btn btn48" data-act="backupDown">baixar backup</button><button type="button" class="btn btn48 line" data-act="askImport">importar backup</button></div></section>
 <p class="f14 gray lh" style="margin-top:28px">o odia não manda notificação.<br>a vida não para.</p>
 </main>`;
@@ -794,9 +1026,9 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
   function vSessao(idx) {
     const f = ui.form;
     const c = sessCalc(f, f.day, idx.T, idx.t);
-    const dl = f.day === idx.T ? 'hoje, ' + DFULL[dow(f.day)] : f.day === idx.Y ? 'ontem, ' + DFULL[dow(f.day)] : DFULL[dow(f.day)] + ', ' + dayMon(f.day);
+    const dl = f.day === idx.T ? 'hoje, ' + DFULL[dow(f.day)] : f.day === idx.Y ? 'ontem, ' + DFULL[dow(f.day)] : f.day === idx.Y2 ? 'anteontem, ' + DFULL[dow(f.day)] : DFULL[dow(f.day)] + ', ' + dayMon(f.day);
     let out = `<main class="scr modal" data-k="sessao-${f.id}">${closeHead('editar sessão', '<button type="button" class="txtbtn" data-act="askDelSess">excluir</button>')}
-<section class="durhead"><span class="f13 gray">${esc(dl)}</span><span class="big52 tnum">${c.dur > 0 ? hm(c.dur) : '0m'}</span></section>
+<section class="durhead in"><span class="f13 gray">${esc(dl)}</span><span class="big52 tnum">${c.dur > 0 ? hm(c.dur) : '0m'}</span></section>
 <fieldset class="mt28"><legend class="lg13">contou pra</legend><div class="chips">${targetChips(f, f.origHid)}</div>${otherInput(f)}</fieldset>
 <div class="times mt28"><label class="field">começou<input class="uline tnum" type="time" value="${esc(f.start)}" data-input="formText" data-f="start"></label><label class="field">terminou<input class="uline tnum" type="time" value="${esc(f.end)}" data-input="formText" data-f="end"></label></div>
 <p class="f13 gray lh mt14">${esc(c.note)}</p>
@@ -809,15 +1041,15 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
   }
   function vTempo(idx) {
     const f = ui.form;
-    const k = f.d === 1 ? idx.Y : idx.T;
+    const k = addDays(idx.T, -f.d);
     const c = sessCalc(f, k, idx.T, idx.t);
     return `<main class="scr modal" data-k="tempo">${closeHead('adicionar tempo')}
-<section class="durhead"><span class="big52 tnum">${c.dur > 0 ? hm(c.dur) : '0m'}</span></section>
-<fieldset class="mt28"><legend class="lg13">quando começou</legend><div class="chips">${chip(f.d === 0, 'hoje', 'tempoDay', 0, 'mid')}${chip(f.d === 1, 'ontem', 'tempoDay', 1, 'mid')}</div></fieldset>
+<section class="durhead in"><span class="big52 tnum">${c.dur > 0 ? hm(c.dur) : '0m'}</span></section>
+<fieldset class="mt28"><legend class="lg13">quando começou</legend><div class="chips">${WORD.map((w, i) => chip(f.d === i, w, 'tempoDay', i, 'mid')).join('')}</div></fieldset>
 <fieldset class="mt24"><legend class="lg13">contou pra</legend><div class="chips">${targetChips(f)}</div>${otherInput(f)}</fieldset>
 <div class="times mt24"><label class="field">começou<input class="uline tnum" type="time" value="${esc(f.start)}" data-input="formText" data-f="start"></label><label class="field">terminou<input class="uline tnum" type="time" value="${esc(f.end)}" data-input="formText" data-f="end"></label></div>
 <p class="f13 gray lh mt14">${esc(c.note)}</p>
-<p class="f13 gray lh mt6">pra quando esqueceu de dar play. vale pra hoje e ontem, igual a marcar hábito.</p>
+<p class="f13 gray lh mt6">pra quando esqueceu de dar play. vale pra hoje e os dois dias antes, igual a marcar hábito.</p>
 <div class="foot"><button type="button" class="btn" data-act="saveTempo"${c.ok ? '' : ' disabled'}>salvar</button></div></main>`;
   }
 
@@ -848,7 +1080,8 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
     const rows = timed.map((x) => ({ name: x.h.name, val: hm(x.ms) + ' / ' + hm(x.h.mins * MIN), pct: Math.min(1, x.ms / (x.h.mins * MIN)) }));
     const byName = new Map();
     (idx.byDay.get(k) || []).filter((s) => s.pomo).forEach((s) => { const n = s.hid && hab(s.hid) ? hab(s.hid).name : (s.other || 'outro'); byName.set(n, (byName.get(n) || 0) + s.end - s.start); });
-    const pomoLine = [...byName.entries()].map(([n, ms]) => n + ' ' + hm(ms)).join(' · ') || 'nenhum pomodoro ' + (k === idx.T ? 'hoje' : 'ontem');
+    const word = WORD[clamp(diffDays(k, idx.T), 0, 2)];
+    const pomoLine = [...byName.entries()].map(([n, ms]) => n + ' ' + hm(ms)).join(' · ') || 'nenhum pomodoro ' + word;
     const ws = weekStart(k);
     const wh = timeHabits();
     const wg = wh.reduce((s, h) => s + weekGoal(h), 0);
@@ -856,7 +1089,7 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
     const run = streakRun(idx, k);
     const runSet = new Set(run);
     return {
-      dateLabel: dateLong(k), dayWord: k === idx.T ? 'hoje' : 'ontem',
+      dateLabel: dateLong(k), dayWord: word,
       total: hm(dayTotal(idx, k)), rows,
       pomoN: idx.pomos.get(k) || 0, pomoMin: hm(idx.pomoMs.get(k) || 0), pomoLine, every: cfg().every,
       habLine: sum.done + '/' + sum.due,
@@ -867,16 +1100,42 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
       week: Array.from({ length: 7 }, (_, i) => { const d = addDays(ws, i); return { l: DS[i], on: runSet.has(d), now: d === k }; })
     };
   }
+  // quanto de um hábito foi feito num dia, de 0 a 1 (tempo e quantidade contam pela metade do caminho)
+  function habitFrac(x) {
+    if (x.done) return 1;
+    const h = x.h;
+    if (h.type === 'time') return Math.min(1, (x.ms || 0) / (h.mins * MIN));
+    if (h.type === 'count') return Math.min(1, (x.v || 0) / h.target);
+    return 0;
+  }
+  // planejado x feito num dia: só o que valia pro dia (os de x por semana ficam de fora)
+  function dayPlan(idx, k) {
+    const sum = daySummary(idx, k);
+    const due = sum.shown.filter((x) => !x.weekly);
+    return { due: due.length, frac: due.reduce((a, x) => a + habitFrac(x), 0) };
+  }
+  // review de ontem, pro bom dia
+  function morningData(idx) {
+    const k = idx.Y, sum = daySummary(idx, k), pl = dayPlan(idx, k);
+    const pct = pl.due ? Math.round((pl.frac / pl.due) * 100) : 0;
+    const n = idx.pomos.get(k) || 0;
+    return {
+      todayLabel: dateLong(idx.T), off: !pl.due, pct,
+      line: hm(dayTotal(idx, k)) + ' de foco · ' + sum.done + '/' + sum.due + ' hábitos · ' + n + (n === 1 ? ' pomodoro' : ' pomodoros'),
+      verdict: !pl.due ? 'ontem foi folga.' : pct >= 50 ? 'ontem pocou.' : 'ontem foi paia.'
+    };
+  }
   function vExportar(idx) {
     const e = ui.exp, night = e.tpl === 'noite', white = night || e.white;
-    const story = e.fmt === 'story';
+    const story = e.fmt === 'story', bom = e.tpl === 'bomdia';
     const tplName = TPLS.find((x) => x[0] === e.tpl)[1];
+    const b = bom ? 0 : e.back;
     return `<main class="scr modal" data-k="exportar">${closeHead('exportar o dia')}
-<div class="weeknav" style="margin-top:12px"><button type="button" class="ib ib-l" data-act="expDay" data-arg="1" aria-label="dia anterior"${e.past ? ' disabled' : ''}>${I.left(18)}</button><span class="f15">${e.past ? 'ontem' : 'hoje'}</span><button type="button" class="ib ib-r" data-act="expDay" data-arg="0" aria-label="próximo dia"${e.past ? '' : ' disabled'}>${I.right(18)}</button></div>
+<div class="weeknav" style="margin-top:12px"><button type="button" class="ib ib-l" data-act="expDay" data-arg="1" aria-label="dia anterior"${bom || b >= 2 ? ' disabled' : ''}>${I.left(18)}</button><span class="f15">${bom ? 'review de ontem' : WORD[b]}</span><button type="button" class="ib ib-r" data-act="expDay" data-arg="-1" aria-label="próximo dia"${bom || !b ? ' disabled' : ''}>${I.right(18)}</button></div>
 <div class="prevwrap"><div class="prev ${night ? '' : white ? 'dk' : 'lt'}" role="img" aria-label="prévia: ${esc(tplName)}"><canvas id="prevcv" width="428" height="${story ? 761 : 535}" style="height:${story ? 380 : 268}px"></canvas></div></div>
 <div class="scrollx" role="group" aria-label="modelo" style="margin-top:16px">${TPLS.map(([v, l]) => chip(e.tpl === v, l, 'expTpl', v)).join('')}</div>
-<div class="grid2 expopts"><div class="seg c2 sm" role="group" aria-label="formato">${segBtn(story, '9:16', 'expFmt', 'story')}${segBtn(!story, '4:5', 'expFmt', 'post')}</div>
-<div class="seg c2 sm${night ? ' dim' : ''}" role="group" aria-label="cor do texto">${segBtn(white, 'branco', 'expColor', 'w', night ? ' disabled' : '')}${segBtn(!white, 'preto', 'expColor', 'b', night ? ' disabled' : '')}</div></div>
+<div class="grid2 expopts">${segGroup('c2 sm', [['story', '9:16'], ['post', '4:5']], e.fmt, 'expFmt', ' role="group" aria-label="formato"')}
+${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled' : ''], ['b', 'preto', night ? ' disabled' : '']], white ? 'w' : 'b', 'expColor', ' role="group" aria-label="cor do texto"')}</div>
 <div class="foot"><button type="button" class="btn" data-act="expSave">${e.saved || 'salvar imagem'}</button></div></main>`;
   }
 
@@ -925,6 +1184,16 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
     }
     const story = h > 300;
     const bigA = story ? 64 : 48;
+    // quebra um texto em linhas que cabem na largura
+    function wrap(str, px, max, lines) {
+      ctx.font = fnt(px);
+      const words = String(str).split(' '), out = [];
+      let cur = '';
+      words.forEach((wd) => { const t = cur ? cur + ' ' + wd : wd; if (!cur || ctx.measureText(t).width <= max) cur = t; else { out.push(cur); cur = wd; } });
+      if (cur) out.push(cur);
+      if (out.length > lines) { const keep = out.slice(0, lines); keep[lines - 1] = fit(out.slice(lines - 1).join(' '), px, max); return keep; }
+      return out;
+    }
 
     if (o.tpl === 'dia') {
       const items = [];
@@ -953,6 +1222,34 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
       let y = 0;
       items.forEach((it) => { y += it.mt; it.draw(y); y += it.bh; });
       ctx.restore();
+    } else if (o.tpl === 'bomdia') {
+      const m = d.morning;
+      const vl = wrap(m.verdict, 22, iw - 30, 2);
+      const vh = vl.length * 24.2;
+      const big = m.off ? '—' : m.pct + '%';
+      let bpx = bigA;
+      while (bpx > 24 && width(big, bpx, -0.05) + 8 + width('do planejado', 10) > iw) bpx -= 2;
+      const ll = wrap(m.line, 8, iw, 2);
+      between([
+        { h: 36.8, draw: (y) => {
+          tx('bom dia.', pad, y + 12, 20, { ls: -0.02 });
+          tx(m.todayLabel, pad, y + 24 + 4 + 4.8, 8, { alpha: 0.85, max: iw });
+        } },
+        { h: 9.6 + 8 + bpx * 0.9 + 8 + 2 + 8 + ll.length * 11, draw: (y) => {
+          tx('review de ontem', pad, y + 4.8, 8, { alpha: 0.8 });
+          const by = y + 9.6 + 8;
+          tx(big, pad, by + bpx * 0.72, bpx, { base: 'alphabetic', ls: -0.05 });
+          tx('do planejado', pad + width(big, bpx, -0.05) + 8, by + bpx * 0.72, 10, { base: 'alphabetic', alpha: 0.85 });
+          const ry = by + bpx * 0.9 + 8;
+          rect(pad, ry, iw, 2, faint);
+          rect(pad, ry, iw * Math.min(1, m.pct / 100), 2, ink);
+          ll.forEach((l, i) => tx(l, pad, ry + 2 + 8 + 4.8 + i * 11, 8, { alpha: 0.8, max: iw }));
+        } },
+        { h: vh, draw: (y) => {
+          vl.forEach((l, i) => tx(l, pad, y + i * 24.2 + 19, 22, { ls: -0.02, base: 'alphabetic' }));
+          tx('odia', w - pad, y + 19, 10, { align: 'right', base: 'alphabetic' });
+        } }
+      ]);
     } else if (o.tpl === 'pomo') {
       const R = story ? 140 : 104;
       between([
@@ -1043,7 +1340,7 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
   function drawPreview(idx) {
     const cv = document.getElementById('prevcv');
     if (!cv) return;
-    const d = exportData(idx, ui.exp.past ? idx.Y : idx.T);
+    const d = expDataFor(idx);
     const sig = expSig(d) + cv.width + 'x' + cv.height;
     if (sig === prevSig) return;
     prevSig = sig;
@@ -1052,6 +1349,12 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
       clearTimeout(fullJob);
       fullJob = setTimeout(() => { makeFull(d).then((b) => { ui.expBlob = { sig: expSig(d), blob: b }; }); }, 150);
     });
+  }
+  function expDataFor(idx) {
+    const bom = ui.exp.tpl === 'bomdia';
+    const d = exportData(idx, bom ? idx.Y : addDays(idx.T, -ui.exp.back));
+    if (bom) d.morning = morningData(idx);
+    return d;
   }
   function makeFull(d) {
     const cv = document.createElement('canvas');
@@ -1069,12 +1372,244 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
     } catch (e) {
       if (e && e.name === 'AbortError') return 'cancel';
     }
+    download(blob, name);
+    return 'downloaded';
+  }
+  function download(blob, name) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url; a.download = name; a.rel = 'noopener';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+  async function shareMany(blobs, names) {
+    try {
+      const files = blobs.map((b, i) => new File([b], names[i], { type: 'image/png' }));
+      if (navigator.canShare && navigator.share && navigator.canShare({ files })) {
+        await navigator.share({ files });
+        return 'shared';
+      }
+    } catch (e) {
+      if (e && e.name === 'AbortError') return 'cancel';
+    }
+    for (let i = 0; i < blobs.length; i++) { download(blobs[i], names[i]); await new Promise((r) => setTimeout(r, 300)); }
     return 'downloaded';
+  }
+
+  // desenho de um story da retrospectiva (o mesmo pra tela e pro arquivo). ms = quanto da animação de entrada já passou
+  const easeO = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
+  const reduceMotion = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  function drawSlide(cv, sl, o, ms) {
+    const ctx = cv.getContext('2d');
+    const W = cv.width, H = cv.height, k = W / 310;
+    const dark = o.fundo !== 'branco';
+    const ink = dark ? '#ffffff' : '#111111';
+    const faint = dark ? 'rgba(255,255,255,0.22)' : 'rgba(17,17,17,0.15)';
+    const lv = [faint, dark ? 'rgba(255,255,255,0.4)' : 'rgba(17,17,17,0.35)', dark ? 'rgba(255,255,255,0.7)' : 'rgba(17,17,17,0.65)', ink];
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.clearRect(0, 0, W, H);
+    if (o.fundo === 'preto' || o.fundo === 'branco') { ctx.fillStyle = o.fundo === 'preto' ? '#000000' : '#ffffff'; ctx.fillRect(0, 0, W, H); }
+    const w = 310, h = H / k, pad = 26, iw = w - 2 * pad;
+    const at = (delay, dur) => clamp((ms - delay) / dur, 0, 1);
+    const A = easeO(at(0, 460));
+    ctx.scale(k, k);
+    ctx.translate(0, 12 * (1 - A));
+    const hasLS = 'letterSpacing' in ctx;
+    const fnt = (px) => px + 'px Orbit, system-ui, -apple-system, sans-serif';
+    const setLS = (v) => { if (hasLS) ctx.letterSpacing = v + 'px'; };
+    function fit(str, px, max) {
+      ctx.font = fnt(px);
+      if (ctx.measureText(str).width <= max) return str;
+      let t = str;
+      while (t.length > 1 && ctx.measureText(t + '…').width > max) t = t.slice(0, -1);
+      return t + '…';
+    }
+    function tx(str, x, y, px, op) {
+      op = op || {};
+      ctx.font = fnt(px);
+      setLS(op.ls ? op.ls * px : 0);
+      ctx.fillStyle = ink;
+      ctx.globalAlpha = A * (op.alpha == null ? 1 : op.alpha);
+      ctx.textAlign = op.align || 'left';
+      ctx.textBaseline = op.base || 'middle';
+      ctx.fillText(op.max ? fit(str, px, op.max) : str, x, y);
+      ctx.globalAlpha = 1;
+      setLS(0);
+    }
+    const width = (str, px, ls) => { ctx.font = fnt(px); setLS(ls ? ls * px : 0); const v = ctx.measureText(str).width; setLS(0); return v; };
+    function wrap(str, px, ls, max) {
+      const out = [];
+      String(str).split('\n').forEach((para) => {
+        let cur = '';
+        para.split(' ').forEach((wd) => { const t = cur ? cur + ' ' + wd : wd; if (!cur || width(t, px, ls) <= max) cur = t; else { out.push(cur); cur = wd; } });
+        out.push(cur);
+      });
+      return out;
+    }
+    // o número grande: diminui até caber em 3 linhas, sem cortar palavra
+    function bigText(str, size, lh) {
+      let px = size, lines;
+      for (;;) {
+        lines = wrap(str, px, -0.04, iw);
+        if ((lines.length <= 3 && lines.every((l) => width(l, px, -0.04) <= iw)) || px <= 18) break;
+        px -= 2;
+      }
+      return { lines, px, lh: px * lh, h: lines.length * px * lh };
+    }
+    function textBlock(big, lines, gap, sub) {
+      const b = bigText(big, sl.kind === 'abre' || sl.kind === 'fecha' ? 46 : sl.size, sl.kind === 'abre' || sl.kind === 'fecha' ? 1.02 : 1);
+      const items = (sub ? [[sub, 21, 0.8]] : []).concat(lines.map((l) => [l, 19.6, 0.85])).map(([t, lh, al]) => ({ ls: wrap(t, 14, 0, iw), lh, al }));
+      const hh = b.h + items.reduce((a, it) => a + gap + it.ls.length * it.lh, 0);
+      return { h: hh, draw: (y) => {
+        b.lines.forEach((l, i) => tx(l, pad, y + i * b.lh + b.lh / 2, b.px, { ls: -0.04 }));
+        let yy = y + b.h;
+        items.forEach((it) => { yy += gap; it.ls.forEach((l, i) => tx(l, pad, yy + i * it.lh + it.lh / 2, 14, { alpha: it.al })); yy += it.ls.length * it.lh; });
+      } };
+    }
+    function rr(x, y, rw, rh, r, fill, line) {
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(x, y, rw, rh, Math.min(r, rw / 2, rh / 2)); else ctx.rect(x, y, rw, rh);
+      if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+      if (line) { ctx.strokeStyle = line; ctx.lineWidth = 1; ctx.stroke(); }
+    }
+    function dot(x, y, r, fill, line, alpha, scale) {
+      ctx.globalAlpha = A * alpha;
+      ctx.beginPath(); ctx.arc(x, y, Math.max(0.01, r * (scale == null ? 1 : scale)), 0, Math.PI * 2);
+      if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+      if (line) { ctx.strokeStyle = line; ctx.lineWidth = 1; ctx.stroke(); }
+      ctx.globalAlpha = 1;
+    }
+    const kicker = (t) => ({ h: 15.6, draw: (y) => tx(t, pad, y + 7.8, 13, { alpha: 0.7 }) });
+    const foot = { h: 15.6, draw: (y) => { tx(o.periodo, pad, y + 12, 11, { alpha: 0.6, base: 'alphabetic', max: iw - 50 }); tx('odia', w - pad, y + 12, 13, { align: 'right', base: 'alphabetic' }); } };
+    const blocks = [];
+    if (sl.kind === 'abre') blocks.push(kicker('retrospectiva'), textBlock(sl.big, [], 14, sl.sub), foot);
+    else if (sl.kind === 'fecha') blocks.push(kicker('fechou'), textBlock(sl.big, sl.lines, 14), foot);
+    else if (sl.kind === 'rank') {
+      const rows = sl.rows;
+      blocks.push(kicker(sl.kicker), { h: rows.length * 27 + (rows.length - 1) * 16, draw: (y) => rows.forEach((r, i) => {
+        const yy = y + i * 43, vw = width(r.val, 15);
+        tx(r.name, pad, yy + 9, 15, { max: iw - vw - 8 });
+        tx(r.val, w - pad, yy + 9, 15, { align: 'right', alpha: 0.85 });
+        ctx.globalAlpha = A;
+        rr(pad, yy + 24, iw, 3, 1.5, faint);
+        const f = easeO(at(200 + i * 120, 800)) * r.r;
+        if (f > 0) rr(pad, yy + 24, iw * f, 3, 1.5, ink);
+        ctx.globalAlpha = 1;
+      }) }, foot);
+    } else {
+      blocks.push(kicker(sl.kicker), textBlock(sl.big, sl.lines, 10));
+      if (sl.kind === 'dots') {
+        const cw = (iw - 72) / 10, rows = Math.ceil(sl.dots.length / 10);
+        blocks.push({ h: rows * 20 - 8, draw: (y) => sl.dots.forEach((v, i) => {
+          const t = at(i * 25, 300), sc = t < 0.6 ? 0.4 + 0.78 * (t / 0.6) : 1.18 - 0.18 * ((t - 0.6) / 0.4);
+          dot(pad + (i % 10) * (cw + 8) + 6, y + Math.floor(i / 10) * 20 + 6, 5.5, v === 1 ? ink : null, v === -1 ? faint : ink, Math.min(1, t / 0.6), sc);
+        }) });
+      } else if (sl.kind === 'cal') {
+        const cw = (iw - 48) / 7, rows = Math.ceil(sl.cal.length / 7);
+        blocks.push({ h: 20 + rows * 24 - 8, draw: (y) => {
+          DS.forEach((l, i) => tx(l, pad + i * (cw + 8) + cw / 2, y + 6, 10, { align: 'center', alpha: 0.6 }));
+          let d = 0;
+          sl.cal.forEach((v, i) => {
+            if (v == null) return;
+            d++;
+            const x = pad + (i % 7) * (cw + 8) + cw / 2, yy = y + 20 + Math.floor(i / 7) * 24 + 8;
+            dot(x, yy, 7.5, v === 2 ? ink : v === 1 ? faint : null, v === 0 ? faint : null, easeO(at(d * 18, 400)));
+          });
+        } });
+      } else if (sl.kind === 'meses') {
+        const cw = (iw - 55) / 12;
+        blocks.push({ h: 120, draw: (y) => sl.bars.forEach((b, i) => {
+          const x = pad + i * (cw + 5), bh = b.r > 0 ? Math.max(2, b.r * 100) : 0, g = easeO(at(i * 50, 700));
+          ctx.globalAlpha = A;
+          if (bh * g > 0.2) rr(x, y + 102 - bh * g, cw, bh * g, 3, b.on ? ink : faint);
+          ctx.globalAlpha = 1;
+          tx(b.l, x + cw / 2, y + 114, 10, { align: 'center', alpha: 0.6 });
+        }) });
+      } else if (sl.kind === 'heat') {
+        const cw = (iw - 52 * 1.2) / 53;
+        blocks.push({ h: 31.7, draw: (y) => sl.heat.forEach((v, i) => {
+          if (v < 0) return;
+          const c = Math.floor(i / 7), r = i % 7;
+          ctx.globalAlpha = A * easeO(at(c * 12, 500));
+          rr(pad + c * (cw + 1.2), y + r * 4.7, cw, 3.5, 1, lv[v]);
+          ctx.globalAlpha = 1;
+        }) });
+      }
+      blocks.push(foot);
+    }
+    const used = blocks.reduce((a, b) => a + b.h, 0);
+    const gap = Math.max(8, (h - 2 * pad - used) / Math.max(1, blocks.length - 1));
+    let y = pad;
+    blocks.forEach((b) => { b.draw(y); y += b.h + gap; });
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+  }
+  let retroTimer = 0, retroAnim = 0, retroSig = '', retroLast = { slide: '', cv: null }, retroJob = 0;
+  let retroFiles = { sig: '', list: [] };
+  const retroOpts = () => ({ fundo: ui.retro.fundo, periodo: periodOf(ui.retro.key).periodo });
+  const retroName = (key, i) => 'odia-retro-' + key + '-' + p2(i + 1) + '.png';
+  function slideBlob(sl, o) {
+    const cv = document.createElement('canvas');
+    cv.width = 1080; cv.height = 1920;
+    drawSlide(cv, sl, o, 1e9);
+    return new Promise((res) => cv.toBlob((b) => res(b), 'image/png'));
+  }
+  function retroSchedule() {
+    clearTimeout(retroTimer);
+    const r = ui.retro;
+    if (ui.route !== 'retro' || r.i >= (r.n || 1) - 1) return;
+    retroTimer = setTimeout(() => { if (ui.route === 'retro') { A.retroGo('1'); render(); } }, 6000);
+  }
+  function drawRetro(idx) {
+    const cv = document.getElementById('retrocv');
+    if (!cv) return;
+    const r = ui.retro;
+    const sig = [r.key, r.i, r.flip, r.fundo, rev, cv.width, cv.height].join('|');
+    if (sig === retroSig && retroLast.cv === cv) return;
+    retroSig = sig;
+    const slides = retroSlides(idx, r.key), sl = slides[r.i], o = retroOpts();
+    const slideSig = r.key + '|' + r.i + '|' + r.flip;
+    const anim = slideSig !== retroLast.slide || retroLast.cv !== cv;
+    if (slideSig !== retroLast.slide) retroSchedule();
+    retroLast = { slide: slideSig, cv };
+    cancelAnimationFrame(retroAnim);
+    ensureFont().then(() => {
+      if (!anim || reduceMotion()) { drawSlide(cv, sl, o, 1e9); return; }
+      const t0 = performance.now();
+      const step = () => {
+        if (retroLast.slide !== slideSig || retroLast.cv !== cv) return;
+        const ms = performance.now() - t0;
+        drawSlide(cv, sl, retroOpts(), ms < 1600 ? ms : 1e9);
+        if (ms < 1600) retroAnim = requestAnimationFrame(step);
+      };
+      step();
+    });
+    // deixa os arquivos prontos, pra salvar na hora do toque
+    clearTimeout(retroJob);
+    retroJob = setTimeout(() => prepRetroFiles(slides), 400);
+  }
+  function prepRetroFiles(slides) {
+    const r = ui.retro, sig = r.key + '|' + r.fundo + '|' + rev;
+    if (retroFiles.sig === sig) return;
+    retroFiles = { sig, list: [] };
+    const o = retroOpts();
+    const order = [r.i].concat(slides.map((_, i) => i).filter((i) => i !== r.i));
+    let j = 0;
+    const next = () => {
+      if (retroFiles.sig !== sig || j >= order.length) return;
+      const i = order[j++];
+      slideBlob(slides[i], o).then((b) => { if (retroFiles.sig !== sig) return; retroFiles.list[i] = b; setTimeout(next, 30); });
+    };
+    ensureFont().then(next);
+  }
+  function retroBlobs(idx, which) {
+    const r = ui.retro, sig = r.key + '|' + r.fundo + '|' + rev;
+    const slides = retroSlides(idx, r.key), o = retroOpts();
+    const want = which === 'all' ? slides.map((_, i) => i) : [r.i];
+    const have = retroFiles.sig === sig ? retroFiles.list : [];
+    if (want.every((i) => have[i])) return Promise.resolve(want.map((i) => have[i]));
+    return ensureFont().then(() => Promise.all(want.map((i) => have[i] || slideBlob(slides[i], o))));
   }
 
   // ─────────────────────────── rotas
@@ -1096,7 +1631,7 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
     else location.replace('#/hoje');
   }
   function defaultTimes(d, t) {
-    if (d === 1) return { start: '20:00', end: '20:30' };
+    if (d >= 1) return { start: '20:00', end: '20:30' };
     const m = new Date(t);
     let end = m.getHours() * 60 + m.getMinutes();
     end -= end % 5;
@@ -1108,11 +1643,12 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
     const t = now(), T = keyAt(t);
     const sig = r.route + '/' + r.param + '?' + r.query.toString();
     const changed = sig !== ui.formFor;
-    const fromPast = ui.route === 'hoje' && ui.past;
+    const fromBack = ui.route === 'hoje' ? ui.back : 0;
     ui.route = r.route; ui.param = r.param; ui.query = r.query;
+    if (r.route !== 'retro') { clearTimeout(retroTimer); cancelAnimationFrame(retroAnim); }
     if (changed) {
-      ui.formFor = sig; ui.confirm = null; ui.colorEdit = null;
-      if (r.route !== 'hoje') ui.past = false;
+      ui.formFor = sig; ui.confirm = null; ui.colorEdit = null; ui.enter = 'odia-up'; ui.lastProg = null;
+      if (r.route !== 'hoje') ui.back = 0;
       if (r.route !== 'foco') ui.focoSheet = false;
       if (r.route === 'novo') ui.form = habitForm(null, r.query.get('nome') || '');
       else if (r.route === 'editar') {
@@ -1125,14 +1661,20 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
         const k = keyAt(s.start), endMin = s.end >= startMs(addDays(k, 1)) ? 0 : Math.round((s.end - startMs(k)) / MIN);
         ui.form = { kind: 'sess', id: s.id, day: k, target: s.hid && hab(s.hid) ? s.hid : 'outro', other: s.other || (s.hid && hab(s.hid) && hab(s.hid).type !== 'time' ? hab(s.hid).name : ''), origHid: s.hid, start: minStr(Math.round((s.start - startMs(k)) / MIN)), end: minStr(endMin), pomo: s.pomo, pomoDone: s.pomoDone };
       } else if (r.route === 'tempo') {
-        const d = r.query.get('d') === '1' ? 1 : 0;
+        const d = clamp(toInt(r.query.get('d')), 0, 2);
         const hq = r.query.get('h');
         const th = timeHabits();
         const target = hq && th.some((h) => h.id === hq) ? hq : (th[0] ? th[0].id : 'outro');
         ui.form = Object.assign({ kind: 'tempo', d, target, other: '' }, defaultTimes(d, t));
+      } else if (r.route === 'retro') {
+        if (!retroOpen(buildIndex(t), r.param)) { location.replace('#/ritmo'); return; }
+        ui.retro = { key: r.param, i: 0, flip: false, fundo: ui.retro.fundo || 'preto', saved: '', n: 1 };
+        retroSig = ''; retroLast = { slide: '', cv: null };
+        if (!S.seen[r.param]) { S.seen[r.param] = 1; save(); }
       } else if (r.route === 'exportar') {
         ui.exp.saved = '';
-        ui.exp.past = r.query.get('d') === '1' || fromPast;
+        ui.exp.back = r.query.has('d') ? clamp(toInt(r.query.get('d')), 0, 2) : fromBack;
+        ui.expBlob = null;
         prevSig = '';
       }
       window.scrollTo(0, 0);
@@ -1146,15 +1688,16 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
     back() { back(); },
     closeSheet() { ui.confirm = null; ui.focoSheet = false; },
     // hoje
-    yesterday() { ui.past = true; },
-    today() { ui.past = false; },
+    dayBack() { if (ui.back < 2) { ui.back++; setEnter('l'); } },
+    dayFwd() { if (ui.back > 0) { ui.back--; setEnter('r'); } },
+    today() { if (ui.back) { ui.back = 0; setEnter('r'); } },
     toggleRun(id, el, t) {
       if (S.running && S.running.hid === id) stopRun(t); else startRun(id, t);
       save();
     },
     tap(id, el, t) {
       const h = hab(id); if (!h) return;
-      const k = ui.past ? addDays(keyAt(t), -1) : keyAt(t);
+      const k = addDays(keyAt(t), -ui.back);
       const v = markVal(h, k);
       let nv = v;
       if (h.type === 'count') { if (v < h.target) nv = v + 1; else return; }
@@ -1163,7 +1706,7 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
     },
     dec(id, el, t) {
       const h = hab(id); if (!h) return;
-      const k = ui.past ? addDays(keyAt(t), -1) : keyAt(t);
+      const k = addDays(keyAt(t), -ui.back);
       setMark(h, k, Math.max(0, markVal(h, k) - 1)); save();
     },
     // primeiro uso
@@ -1203,9 +1746,9 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
       setCfg({ [f]: n }, t); save();
     },
     // ritmo
-    weekPrev() { ui.weekOff -= 1; ui.sel = null; ui.colorEdit = null; },
-    weekNext() { ui.weekOff = Math.min(0, ui.weekOff + 1); ui.sel = null; ui.colorEdit = null; },
-    selDay(k) { ui.sel = k; },
+    weekPrev() { ui.weekOff -= 1; ui.sel = null; ui.colorEdit = null; ui.grow = ui.grow === 'odia-grow' ? 'odia-grow2' : 'odia-grow'; },
+    weekNext() { ui.weekOff = Math.min(0, ui.weekOff + 1); ui.sel = null; ui.colorEdit = null; ui.grow = ui.grow === 'odia-grow' ? 'odia-grow2' : 'odia-grow'; },
+    selDay(k) { if (ui.sel !== k) { ui.sel = k; ui.sessEnter = ui.sessEnter === 'odia-up' ? 'odia-up2' : 'odia-up'; } },
     colorEdit(id) { const h = hab(id); if (!h) return; if (ui.colorEdit === id) ui.colorEdit = null; else { ui.colorEdit = id; ui.hexDraft = h.color || PAL[0]; } },
     color(id, el) { const h = hab(id); if (!h) return; h.color = String(el.value).toLowerCase(); ui.hexDraft = h.color; save(); },
     hex(id, el) {
@@ -1272,7 +1815,7 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
     askDelSess() { ui.confirm = 'sess'; },
     delSess() { S.sessions = S.sessions.filter((s) => s.id !== ui.form.id); ui.confirm = null; save(); back(); },
     saveTempo(a, el, t) {
-      const f = ui.form, T = keyAt(t), k = f.d === 1 ? addDays(T, -1) : T;
+      const f = ui.form, T = keyAt(t), k = addDays(T, -f.d);
       const c = sessCalc(f, k, T, t);
       if (!c.ok) return;
       addSession({ hid: f.target === 'outro' ? null : f.target, other: f.other, start: c.s, end: c.e });
@@ -1284,6 +1827,7 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
     idleAll(a, el, t) { stopRun(t); ui.idle = null; save(); },
     // ajustes
     setIdle(v) { S.settings.idle = toInt(v); save(); },
+    setTema(v) { if (['sistema', 'claro', 'escuro'].includes(v)) { S.settings.tema = v; applyTheme(); save(); } },
     backupDown(a, el, t) {
       const data = JSON.stringify(Object.assign({}, S, { app: 'odia', exportedAt: new Date(t).toISOString() }));
       const blob = new Blob([data], { type: 'application/json' });
@@ -1294,15 +1838,37 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
     },
     askImport() { ui.confirm = 'import'; },
     chooseImport() { const inp = document.getElementById('importfile'); if (inp) { inp.value = ''; inp.click(); } },
+    // retrospectiva
+    hideRetro(key) { if (key) { S.seen[key] = 1; save(); } },
+    retroGo(d) {
+      const r = ui.retro, ni = clamp(r.i + toInt(d), 0, Math.max(0, (r.n || 1) - 1));
+      if (ni !== r.i) { r.i = ni; r.flip = !r.flip; r.saved = ''; }
+    },
+    retroFundo(v) { if (['preto', 'branco', 'sem'].includes(v) && ui.retro.fundo !== v) { ui.retro.fundo = v; ui.retro.saved = ''; } },
+    retroSave(a, el, t) {
+      const r = ui.retro, idx = buildIndex(t), i = r.i, key = r.key;
+      clearTimeout(retroTimer);
+      retroBlobs(idx, 'one').then((bs) => shareOrDownload(bs[0], retroName(key, i), 'image/png')).then((res) => {
+        if (res !== 'cancel' && ui.retro.key === key && ui.retro.i === i) { ui.retro.saved = 'um'; render(); }
+      });
+    },
+    retroSaveAll(a, el, t) {
+      const r = ui.retro, idx = buildIndex(t), key = r.key;
+      clearTimeout(retroTimer);
+      retroBlobs(idx, 'all').then((bs) => shareMany(bs, bs.map((_, i) => retroName(key, i)))).then((res) => {
+        if (res !== 'cancel' && ui.retro.key === key) { ui.retro.saved = 'todos'; render(); }
+      });
+    },
     // exportar
-    expDay(d) { ui.exp.past = d === '1'; ui.exp.saved = ''; },
+    expDay(d) { ui.exp.back = clamp(ui.exp.back + toInt(d), 0, 2); ui.exp.saved = ''; },
     expTpl(v) { ui.exp.tpl = v; ui.exp.saved = ''; },
     expFmt(v) { ui.exp.fmt = v; ui.exp.saved = ''; },
     expColor(v) { if (ui.exp.tpl !== 'noite') ui.exp.white = v === 'w'; ui.exp.saved = ''; },
     expSave(a, el, t) {
       const idx = buildIndex(t);
-      const k = ui.exp.past ? idx.Y : idx.T;
-      const d = exportData(idx, k);
+      const bom = ui.exp.tpl === 'bomdia';
+      const k = bom ? idx.T : addDays(idx.T, -ui.exp.back);
+      const d = expDataFor(idx);
       const name = 'odia-' + k + '-' + ui.exp.tpl + '.png';
       const ready = ui.expBlob && ui.expBlob.sig === expSig(d) ? Promise.resolve(ui.expBlob.blob) : ensureFont().then(() => makeFull(d));
       ready.then((blob) => shareOrDownload(blob, name, 'image/png')).then((r) => {
@@ -1310,6 +1876,21 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
       });
     }
   };
+  function setEnter(dir) { const n = 'odia-' + dir; ui.enter = ui.enter === n ? n + '2' : n; }
+  // tema: segue o celular, ou fica fixo em claro/escuro
+  const darkMq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  function applyTheme() {
+    const t = S.settings.tema, el = document.documentElement;
+    el.classList.toggle('noite', t === 'escuro');
+    el.classList.toggle('claro', t === 'claro');
+    const dark = t === 'escuro' || (t === 'sistema' && !!darkMq && darkMq.matches);
+    document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
+      const forDark = t === 'sistema' ? /dark/.test(m.getAttribute('media') || '') : dark;
+      m.setAttribute('content', forDark ? '#000000' : '#ffffff');
+    });
+    try { localStorage.setItem(KEY + ':tema', t); } catch (e) { /* ok */ }
+  }
+  if (darkMq) { if (darkMq.addEventListener) darkMq.addEventListener('change', applyTheme); else if (darkMq.addListener) darkMq.addListener(applyTheme); }
   function setMark(h, k, v) {
     if (!S.marks[k]) S.marks[k] = {};
     if (v > 0) S.marks[k][h.id] = v; else delete S.marks[k][h.id];
@@ -1380,6 +1961,7 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
       case 'sessao': html = ui.form ? vSessao(idx) : vRitmo(idx); break;
       case 'tempo': html = ui.form ? vTempo(idx) : vHoje(idx); break;
       case 'exportar': html = vExportar(idx); break;
+      case 'retro': html = vRetro(idx); break;
       default: html = noHabits ? vVazio(idx) : vHoje(idx);
     }
     if (ui.idle) html += vIdle(idx);
@@ -1388,6 +1970,7 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
     tpl.innerHTML = html;
     morphChildren(root, tpl);
     if (ui.route === 'exportar') drawPreview(idx);
+    if (ui.route === 'retro') drawRetro(idx);
   }
 
   // ─────────────────────────── eventos
@@ -1403,7 +1986,7 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
     const a = e.target.closest('a[href^="#/"]');
     if (a && root.contains(a)) {
       e.preventDefault();
-      if (a.hasAttribute('data-tab')) ui.past = false;
+      if (a.hasAttribute('data-tab')) ui.back = 0;
       go(a.getAttribute('href'), a.hasAttribute('data-tab'));
     }
   });
@@ -1416,7 +1999,11 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
     if (el) act(el.dataset.change, el.dataset.arg != null ? el.dataset.arg : el.value, el);
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && (ui.confirm || ui.focoSheet)) { ui.confirm = null; ui.focoSheet = false; render(); }
+    if (e.key === 'Escape' && (ui.confirm || ui.focoSheet)) { ui.confirm = null; ui.focoSheet = false; render(); return; }
+    if (ui.route === 'retro') {
+      if (e.key === 'Escape') back();
+      else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { act('retroGo', e.key === 'ArrowRight' ? '1' : '-1'); }
+    }
   });
   root.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && e.target && e.target.nodeName === 'INPUT' && e.target.type !== 'number') e.target.blur();
@@ -1431,7 +2018,8 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
       if (obj.v > SCHEMA) { ui.confirm = null; toast('esse backup é de uma versão mais nova do odia.', true); render(); return; }
       S = migrate(obj);
       save();
-      ui.confirm = null; ui.idle = null; ui.past = false; ui.weekOff = 0; ui.sel = null;
+      ui.confirm = null; ui.idle = null; ui.back = 0; ui.weekOff = 0; ui.sel = null;
+      applyTheme();
       toast('backup importado.');
       checkIdle(now());
       go('#/hoje', true);
@@ -1443,7 +2031,13 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
     if (navStack.length && navStack[navStack.length - 1] === h) navStack.pop();
     onRoute();
   });
+  // atualização: quando uma versão nova do app chega, ela entra na hora se ninguém tocou na tela ainda;
+  // senão, entra na próxima vez que o app voltar pra frente
+  let swReg = null, interacted = false, pendingReload = false;
+  ['pointerdown', 'keydown'].forEach((ev) => window.addEventListener(ev, () => { interacted = true; }, { capture: true, passive: true }));
   function wake() {
+    if (pendingReload) { location.reload(); return; }
+    if (swReg) swReg.update().catch(() => {});
     const t = now();
     advancePomo(t);
     checkIdle(t);
@@ -1451,7 +2045,8 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
   }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); });
   window.addEventListener('pageshow', (e) => { if (e.persisted) wake(); });
-  window.addEventListener('storage', (e) => { if (e.key === KEY) { S = load(); render(); } });
+  window.addEventListener('storage', (e) => { if (e.key === KEY) { S = load(); rev++; applyTheme(); render(); } });
+  window.addEventListener('resize', () => { if (ui.route === 'retro') render(); });
 
   setInterval(() => {
     if (document.visibilityState === 'hidden') return;
@@ -1465,11 +2060,17 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
 
   if (!location.hash || location.hash === '#' || location.hash === '#/') history.replaceState(null, '', '#/hoje');
   ui.formFor = '';
+  applyTheme();
   checkIdle(now());
   onRoute();
   if (S.habits.length) persist();
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => {}); });
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController) return;
+      if (!interacted) location.reload(); else pendingReload = true;
+    });
+    window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').then((r) => { swReg = r; }).catch(() => {}); });
   }
 
 })();
