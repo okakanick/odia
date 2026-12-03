@@ -425,6 +425,21 @@ input[type="time"]::-webkit-date-and-time-value { text-align: left; }
 .retro .rbtns button { height: 48px; border-radius: 24px; font-size: 15px; }
 .retro .rbtns .a { background: #F2F2F2; color: #000000; }
 .retro .rbtns .b { border: 1px solid #5E5E5E; color: #F2F2F2; }
+.retro .rbtns.s3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 48px; gap: 8px; }
+.retro .rbtns.s3 .a, .retro .rbtns.s3 .b { font-size: 14px; }
+.retro .rbtns .c { width: 48px; border: 1px solid #5E5E5E; color: #F2F2F2; display: flex; align-items: center; justify-content: center; }
+
+/* iphone: a imagem aparece grande pra tocar e segurar e salvar nas fotos */
+.saveview {
+  position: fixed; inset: 0; z-index: 60; background: #000000; color: #F2F2F2; overflow-y: auto;
+  padding: max(16px, calc(var(--sat) + 8px)) 24px max(24px, calc(var(--sab) + 16px));
+  animation: odia-fade 200ms ease both;
+}
+.svhead { max-width: 360px; margin: 0 auto 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.svhead p { font-size: 14px; line-height: 1.5; }
+.svhead .ib { margin-right: -12px; color: #F2F2F2; }
+.svlist { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+.svimg { display: block; width: min(100%, 300px); border-radius: 12px; background: repeating-conic-gradient(#3A3A3A 0% 25%, #2A2A2A 0% 50%) 0 0 / 16px 16px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14); -webkit-touch-callout: default; -webkit-user-select: auto; user-select: auto; }
 .retro :focus-visible { outline-color: #F2F2F2; }
 
 /* movimento */

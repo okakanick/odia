@@ -58,6 +58,10 @@
     if (k === addDays(T, -1)) return 'ontem às ' + hhmm(ms);
     return 'em ' + dayMon(k) + ' às ' + hhmm(ms);
   }
+  // salvar x compartilhar: no android o menu de compartilhar não tem "salvar", então o app baixa direto.
+  // no iphone, site nenhum salva direto nas fotos: o app mostra a imagem pra tocar e segurar.
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const canShareFiles = (() => { try { return !!(navigator.share && navigator.canShare && navigator.canShare({ files: [new File([''], 'odia.png', { type: 'image/png' })] })); } catch (e) { return false; } })();
   const isStandalone = () => (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
 
   // ─────────────────────────── dados
@@ -375,7 +379,7 @@
     route: 'hoje', param: '', query: new URLSearchParams(), back: 0, enter: 'odia-up', grow: 'odia-grow', sessEnter: 'odia-up', lastProg: null,
     picked: [], focoSheet: false, weekOff: 0, sel: null, colorEdit: null, hexDraft: '',
     form: null, formFor: '', confirm: null, idle: null, toast: '', toastLow: false,
-    retro: { key: '', i: 0, flip: false, fundo: 'preto', saved: '' },
+    retro: { key: '', i: 0, flip: false, fundo: 'preto', saved: '' }, saveView: null,
     exp: { tpl: 'dia', fmt: 'story', white: true, back: 0, saved: '' }
   };
   let toastTimer = 0;
@@ -400,6 +404,7 @@
     check: '<svg class="pop" width="14" height="14" viewBox="0 0 14 14" fill="none" style="stroke:var(--bg)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.2l2.6 2.6L11 4.4"/></svg>',
     skip: svg(18, '0 0 24 24', '<path d="M6 6l8 6-8 6zM17 6v12"/>'),
     reset: svg(18, '0 0 24 24', '<path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4"/>'),
+    share: svg(18, '0 0 24 24', '<path d="M12 15V4M7.5 8.5L12 4l4.5 4.5M5 13v6h14v-6"/>'),
     story: '<svg width="12" height="16" viewBox="0 0 12 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="0.7" y="0.7" width="10.6" height="14.6" rx="2.4"/><path d="M6 11.2V5.2M3.8 7.3L6 5.2l2.2 2.1"/></svg>'
   };
 
@@ -629,7 +634,7 @@
 <div class="stage${r.fundo === 'sem' ? ' sem' : ''}"><canvas id="retrocv" width="${Math.round(rw * dpr)}" height="${Math.round((rw * 16 / 9) * dpr)}" role="img" aria-label="story ${r.i + 1} de ${n}: ${esc(sl.aria)}"></canvas>
 <button type="button" class="tapl flat" data-act="retroGo" data-arg="-1" aria-label="story anterior"${r.i ? '' : ' disabled'}></button><button type="button" class="tapr flat" data-act="retroGo" data-arg="1" aria-label="próximo story"${r.i < n - 1 ? '' : ' disabled'}></button></div>
 ${segGroup('c3 sm rseg', [['preto', 'preto'], ['branco', 'branco'], ['sem', 'sem fundo']], r.fundo, 'retroFundo', ' role="group" aria-label="fundo da imagem"')}
-<div class="rbtns"><button type="button" class="a" data-act="retroSave">${r.saved === 'um' ? 'salvo' : 'salvar este'}</button><button type="button" class="b" data-act="retroSaveAll">${r.saved === 'todos' ? 'salvos os ' + n : 'salvar os ' + n}</button></div>
+<div class="rbtns${canShareFiles ? ' s3' : ''}"><button type="button" class="a" data-act="retroSave">${r.saved === 'um' ? 'salvo' : 'salvar este'}</button><button type="button" class="b" data-act="retroSaveAll">${r.saved === 'todos' ? 'salvos os ' + n : 'salvar os ' + n}</button>${canShareFiles ? `<button type="button" class="c" data-act="retroShare" aria-label="compartilhar este story">${I.share}</button>` : ''}</div>
 </div></main>`;
   }
 
@@ -1136,7 +1141,9 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
 <div class="scrollx" role="group" aria-label="modelo" style="margin-top:16px">${TPLS.map(([v, l]) => chip(e.tpl === v, l, 'expTpl', v)).join('')}</div>
 <div class="grid2 expopts">${segGroup('c2 sm', [['story', '9:16'], ['post', '4:5']], e.fmt, 'expFmt', ' role="group" aria-label="formato"')}
 ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled' : ''], ['b', 'preto', night ? ' disabled' : '']], white ? 'w' : 'b', 'expColor', ' role="group" aria-label="cor do texto"')}</div>
-<div class="foot"><button type="button" class="btn" data-act="expSave">${e.saved || 'salvar imagem'}</button></div></main>`;
+<div class="foot">${canShareFiles
+    ? `<div class="grid2"><button type="button" class="btn" data-act="expSave">${e.saved || 'salvar'}</button><button type="button" class="btn line" data-act="expShare">compartilhar</button></div>`
+    : `<button type="button" class="btn" data-act="expSave">${e.saved || 'salvar imagem'}</button>`}</div></main>`;
   }
 
   // desenho do png (mesmo código pra prévia e pro arquivo final)
@@ -1356,6 +1363,15 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
     if (bom) d.morning = morningData(idx);
     return d;
   }
+  function expFile(t) {
+    const idx = buildIndex(t);
+    const bom = ui.exp.tpl === 'bomdia';
+    const k = bom ? idx.T : addDays(idx.T, -ui.exp.back);
+    const d = expDataFor(idx);
+    const name = 'odia-' + k + '-' + ui.exp.tpl + '.png';
+    const ready = ui.expBlob && ui.expBlob.sig === expSig(d) ? Promise.resolve(ui.expBlob.blob) : ensureFont().then(() => makeFull(d));
+    return ready.then((blob) => ({ blob, name }));
+  }
   function makeFull(d) {
     const cv = document.createElement('canvas');
     cv.width = 1080; cv.height = ui.exp.fmt === 'story' ? 1920 : 1350;
@@ -1381,6 +1397,26 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
     a.href = url; a.download = name; a.rel = 'noopener';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+  // salva no aparelho: baixa direto (android, computador) ou mostra a imagem pra tocar e segurar (iphone)
+  async function saveImages(blobs, names) {
+    if (isIOS) { openSaveView(blobs); return 'view'; }
+    for (let i = 0; i < blobs.length; i++) { download(blobs[i], names[i]); if (i < blobs.length - 1) await new Promise((r) => setTimeout(r, 300)); }
+    return 'downloaded';
+  }
+  function openSaveView(blobs) {
+    closeSaveView();
+    ui.saveView = blobs.map((b) => URL.createObjectURL(b));
+    render();
+  }
+  function closeSaveView() {
+    if (ui.saveView) ui.saveView.forEach((u) => URL.revokeObjectURL(u));
+    ui.saveView = null;
+  }
+  function vSaveView() {
+    const n = ui.saveView.length;
+    return `<div class="saveview" role="dialog" aria-modal="true" aria-labelledby="sv-t"><div class="svhead"><p id="sv-t">${n > 1 ? 'toque e segure cada imagem pra salvar nas fotos.' : 'toque e segure a imagem pra salvar nas fotos.'}</p><button type="button" class="ib" data-act="closeSave" aria-label="fechar">${I.close}</button></div>
+<div class="svlist">${ui.saveView.map((u, i) => `<img src="${u}" class="svimg" alt="${n > 1 ? 'story ' + (i + 1) + ' de ' + n : 'imagem do odia'}">`).join('')}</div></div>`;
   }
   async function shareMany(blobs, names) {
     try {
@@ -1647,6 +1683,7 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
     ui.route = r.route; ui.param = r.param; ui.query = r.query;
     if (r.route !== 'retro') { clearTimeout(retroTimer); cancelAnimationFrame(retroAnim); }
     if (changed) {
+      closeSaveView();
       ui.formFor = sig; ui.confirm = null; ui.colorEdit = null; ui.enter = 'odia-up'; ui.lastProg = null;
       if (r.route !== 'hoje') ui.back = 0;
       if (r.route !== 'foco') ui.focoSheet = false;
@@ -1831,7 +1868,8 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
     backupDown(a, el, t) {
       const data = JSON.stringify(Object.assign({}, S, { app: 'odia', exportedAt: new Date(t).toISOString() }));
       const blob = new Blob([data], { type: 'application/json' });
-      shareOrDownload(blob, 'odia-backup-' + keyAt(t) + '.json', 'application/json').then((r) => {
+      const name = 'odia-backup-' + keyAt(t) + '.json';
+      (isIOS ? shareOrDownload(blob, name, 'application/json') : Promise.resolve(download(blob, name)).then(() => 'downloaded')).then((r) => {
         if (r === 'cancel') return;
         S.lastBackup = now(); save(); render();
       });
@@ -1848,32 +1886,35 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
     retroSave(a, el, t) {
       const r = ui.retro, idx = buildIndex(t), i = r.i, key = r.key;
       clearTimeout(retroTimer);
-      retroBlobs(idx, 'one').then((bs) => shareOrDownload(bs[0], retroName(key, i), 'image/png')).then((res) => {
-        if (res !== 'cancel' && ui.retro.key === key && ui.retro.i === i) { ui.retro.saved = 'um'; render(); }
+      retroBlobs(idx, 'one').then((bs) => saveImages(bs, [retroName(key, i)])).then((res) => {
+        if (res === 'downloaded' && ui.retro.key === key && ui.retro.i === i) { ui.retro.saved = 'um'; render(); }
       });
     },
     retroSaveAll(a, el, t) {
       const r = ui.retro, idx = buildIndex(t), key = r.key;
       clearTimeout(retroTimer);
-      retroBlobs(idx, 'all').then((bs) => shareMany(bs, bs.map((_, i) => retroName(key, i)))).then((res) => {
-        if (res !== 'cancel' && ui.retro.key === key) { ui.retro.saved = 'todos'; render(); }
+      retroBlobs(idx, 'all').then((bs) => saveImages(bs, bs.map((_, i) => retroName(key, i)))).then((res) => {
+        if (res === 'downloaded' && ui.retro.key === key) { ui.retro.saved = 'todos'; render(); }
       });
     },
+    retroShare(a, el, t) {
+      const r = ui.retro, idx = buildIndex(t);
+      clearTimeout(retroTimer);
+      retroBlobs(idx, 'one').then((bs) => shareOrDownload(bs[0], retroName(r.key, r.i), 'image/png'));
+    },
+    closeSave() { closeSaveView(); },
     // exportar
     expDay(d) { ui.exp.back = clamp(ui.exp.back + toInt(d), 0, 2); ui.exp.saved = ''; },
     expTpl(v) { ui.exp.tpl = v; ui.exp.saved = ''; },
     expFmt(v) { ui.exp.fmt = v; ui.exp.saved = ''; },
     expColor(v) { if (ui.exp.tpl !== 'noite') ui.exp.white = v === 'w'; ui.exp.saved = ''; },
     expSave(a, el, t) {
-      const idx = buildIndex(t);
-      const bom = ui.exp.tpl === 'bomdia';
-      const k = bom ? idx.T : addDays(idx.T, -ui.exp.back);
-      const d = expDataFor(idx);
-      const name = 'odia-' + k + '-' + ui.exp.tpl + '.png';
-      const ready = ui.expBlob && ui.expBlob.sig === expSig(d) ? Promise.resolve(ui.expBlob.blob) : ensureFont().then(() => makeFull(d));
-      ready.then((blob) => shareOrDownload(blob, name, 'image/png')).then((r) => {
-        if (r !== 'cancel') { ui.exp.saved = 'imagem salva'; render(); }
+      expFile(t).then((f) => saveImages([f.blob], [f.name])).then((r) => {
+        if (r === 'downloaded') { ui.exp.saved = canShareFiles ? 'salva' : 'imagem salva'; render(); }
       });
+    },
+    expShare(a, el, t) {
+      expFile(t).then((f) => shareOrDownload(f.blob, f.name, 'image/png'));
     }
   };
   function setEnter(dir) { const n = 'odia-' + dir; ui.enter = ui.enter === n ? n + '2' : n; }
@@ -1965,6 +2006,7 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
       default: html = noHabits ? vVazio(idx) : vHoje(idx);
     }
     if (ui.idle) html += vIdle(idx);
+    if (ui.saveView) html += vSaveView();
     if (ui.toast) html += `<div class="toast${ui.toastLow || !['hoje', 'foco', 'ritmo'].includes(ui.route) ? ' low' : ''}" role="status">${esc(ui.toast)}</div>`;
     const tpl = document.createElement('div');
     tpl.innerHTML = html;
@@ -1999,6 +2041,7 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
     if (el) act(el.dataset.change, el.dataset.arg != null ? el.dataset.arg : el.value, el);
   });
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && ui.saveView) { closeSaveView(); render(); return; }
     if (e.key === 'Escape' && (ui.confirm || ui.focoSheet)) { ui.confirm = null; ui.focoSheet = false; render(); return; }
     if (ui.route === 'retro') {
       if (e.key === 'Escape') back();
