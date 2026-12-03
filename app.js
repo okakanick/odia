@@ -70,7 +70,7 @@
   function freshPomo(cfg) { return { phase: 'focus', running: false, endsAt: 0, left: cfg.focus * MIN, cycle: 0, segs: [], segStart: 0, target: '', other: '', chainStart: 0 }; }
   function defaults() {
     const cfg = defaultCfg();
-    return { v: SCHEMA, habits: [], marks: {}, sessions: [], running: null, pomoCfg: cfg, pomo: freshPomo(cfg), settings: { idle: 120, tema: 'sistema' }, seen: {}, lastBackup: null };
+    return { v: SCHEMA, habits: [], marks: {}, fails: {}, sessions: [], running: null, pomoCfg: cfg, pomo: freshPomo(cfg), settings: { idle: 120, tema: 'sistema' }, seen: {}, lastBackup: null };
   }
 
   function cleanHabit(h) {
@@ -106,6 +106,16 @@
         const day = {};
         for (const id of Object.keys(raw.marks[k])) { const v = toInt(raw.marks[k][id]); if (v > 0) day[id] = v; }
         if (Object.keys(day).length) o.marks[k] = day;
+      }
+    }
+    // dias em que a pessoa marcou "falhei" num hábito
+    o.fails = {};
+    if (raw.fails && typeof raw.fails === 'object') {
+      for (const k of Object.keys(raw.fails)) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !raw.fails[k] || typeof raw.fails[k] !== 'object') continue;
+        const day = {};
+        for (const id of Object.keys(raw.fails[k])) if (raw.fails[k][id]) day[id] = 1;
+        if (Object.keys(day).length) o.fails[k] = day;
       }
     }
     o.sessions = Array.isArray(raw.sessions) ? raw.sessions
@@ -303,6 +313,7 @@
   const dayTotal = (idx, k) => dayMs(idx, '*', k);
   const markVal = (h, k) => (S.marks[k] && S.marks[k][h.id]) || 0;
   const markDone = (h, k) => { const v = markVal(h, k); return h.type === 'count' ? v >= h.target : v >= 1; };
+  const isFailed = (h, k) => !!(S.fails[k] && S.fails[k][h.id]);
   function weekGoal(h) { const n = h.freq === 'daily' ? 7 : h.freq === 'days' ? h.days.length : h.perWeek; return h.mins * MIN * n; }
   function weekArr(idx, h, ws) {
     return memo(idx, 'w|' + h.id + '|' + ws, () => {
@@ -317,6 +328,13 @@
   // como um hábito fica num dia
   function habitDay(idx, h, k) {
     return memo(idx, 'h|' + h.id + '|' + k, () => {
+      const x = habitDayRaw(idx, h, k);
+      if (x.shown && isFailed(h, k)) { x.failed = true; x.done = false; }
+      return x;
+    });
+  }
+  function habitDayRaw(idx, h, k) {
+    return (() => {
       if (!isDueBase(h, k)) return { h, off: true, shown: false, done: false };
       const ws = weekStart(k), i = dow(k), arr = weekArr(idx, h, ws);
       if (h.type === 'time') {
@@ -336,7 +354,7 @@
         return { h, shown: true, weekly: true, done: own, v, weekCount: before + (own ? 1 : 0) };
       }
       return { h, shown: true, done: own, v };
-    });
+    })();
   }
   // hábitos que valem num dia: hoje e os dois dias antes mostram os ativos; dias antigos, os que existiam
   function habitsForDay(idx, k) {
@@ -379,7 +397,7 @@
     route: 'hoje', param: '', query: new URLSearchParams(), back: 0, enter: 'odia-up', grow: 'odia-grow', sessEnter: 'odia-up', lastProg: null,
     picked: [], focoSheet: false, weekOff: 0, sel: null, colorEdit: null, hexDraft: '',
     form: null, formFor: '', confirm: null, idle: null, toast: '', toastLow: false,
-    retro: { key: '', i: 0, flip: false, fundo: 'preto', saved: '' }, saveView: null,
+    retro: { key: '', i: 0, flip: false, fundo: 'preto', saved: '' }, saveView: null, hold: null,
     exp: { tpl: 'dia', fmt: 'story', white: true, back: 0, saved: '' }
   };
   let toastTimer = 0;
@@ -404,6 +422,7 @@
     check: '<svg class="pop" width="14" height="14" viewBox="0 0 14 14" fill="none" style="stroke:var(--bg)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.2l2.6 2.6L11 4.4"/></svg>',
     skip: svg(18, '0 0 24 24', '<path d="M6 6l8 6-8 6zM17 6v12"/>'),
     reset: svg(18, '0 0 24 24', '<path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4"/>'),
+    x: '<svg class="pop" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l6 6M10 4l-6 6"/></svg>',
     share: svg(18, '0 0 24 24', '<path d="M12 15V4M7.5 8.5L12 4l4.5 4.5M5 13v6h14v-6"/>'),
     story: '<svg width="12" height="16" viewBox="0 0 12 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="0.7" y="0.7" width="10.6" height="14.6" rx="2.4"/><path d="M6 11.2V5.2M3.8 7.3L6 5.2l2.2 2.1"/></svg>'
   };
@@ -443,7 +462,7 @@
     const from = P.start < idx.first ? idx.first : P.start;
     const days = [];
     for (let k = from; k <= P.end && days.length < 400; k = addDays(k, 1)) days.push(k);
-    const st = { key, P, days, focus: 0, pomos: 0, pomoMs: 0, planDue: 0, planFrac: 0, doneDays: 0, has: false, byDay: new Map(), habits: new Map(), time: new Map(), others: new Map(), hours: new Array(24).fill(0), months: new Array(12).fill(0) };
+    const st = { key, P, days, fails: 0, focus: 0, pomos: 0, pomoMs: 0, planDue: 0, planFrac: 0, doneDays: 0, has: false, byDay: new Map(), habits: new Map(), time: new Map(), others: new Map(), hours: new Array(24).fill(0), months: new Array(12).fill(0) };
     let maxFocus = 0;
     days.forEach((k) => {
       const sum = daySummary(idx, k), pl = dayPlan(idx, k), tot = dayTotal(idx, k);
@@ -455,6 +474,7 @@
       if (sum.done > 0) { st.doneDays++; st.has = true; }
       sum.list.forEach((x) => {
         if (!x.shown) return;
+        if (x.failed) st.fails++;
         const h = x.h, own = h.type === 'time' ? (x.ms || 0) >= h.mins * MIN : markDone(h, k);
         const o = st.habits.get(h.id) || { h, done: 0, due: 0, days: new Set() };
         if (!x.weekly) o.due++;
@@ -614,7 +634,7 @@
       slides.push({ kind: 'num', aria: 'fora dos hábitos: ' + st.other.name, kicker: 'fora dos hábitos', size: 44, big: st.other.name, lines: L('apareceu ' + st.other.n + ' vezes como "outro".', hm(st.other.ms) + ' no total.', 'já não é um hábito?') });
     }
     const big = st.planDue ? P.quem + (st.good ? '\npocou.' : '\nfoi paia.') : P.quem + '\nfechou.';
-    slides.push({ kind: 'fecha', aria: big.replace('\n', ' '), big, lines: L(st.planDue ? st.pct + '% do planejado.' : '', P.next + ' começa em branco.') });
+    slides.push({ kind: 'fecha', aria: big.replace('\n', ' '), big, lines: L(st.planDue ? st.pct + '% do planejado.' : '', st.fails ? (st.fails === 1 ? '1 falhei marcado, sem esconder.' : st.fails + ' falhei marcados, sem esconder.') : '', P.next + ' começa em branco.') });
     return slides;
   }
   function retroSize() {
@@ -675,35 +695,40 @@ ${isStandalone() ? '' : '<p class="vzinstall">instala o odia na tela de início 
       base = run ? 'rodando' : hm(goal) + ' por dia';
       tail = own ? (ms - goal >= MIN ? 'feito · +' + hm(ms - goal) : 'feito') : (x.weekClosed ? 'semana fechada' : 'faltam ' + hmUp(goal - ms));
     }
+    if (x.failed) tail = 'falhei';
     const pct = Math.min(100, (ms / goal) * 100).toFixed(1);
     const btn = live
       ? `<button type="button" class="play${run ? ' on' : ''}" data-act="toggleRun" data-arg="${h.id}" aria-label="${(run ? 'pausar ' : 'iniciar ') + esc(h.name)}">${run ? '<span class="pulse" aria-hidden="true"></span>' + I.pause : I.play}</button>`
       : `<a href="#/tempo?h=${h.id}&d=${ui.back}" class="plus" aria-label="adicionar tempo em ${esc(h.name)}">+</a>`;
-    return `<li class="ti li-in" data-k="${h.id}" style="animation-name:${ui.enter};animation-delay:${i * 45}ms"><div class="ti-row">
-<a href="#/editar/${h.id}" class="nm${x.done && !run ? ' done' : ''}"><span class="n">${esc(h.name)}</span><span class="s">${esc(base + ' · ' + tail)}</span></a>
+    return `<li class="ti li-in${x.failed ? ' failed' : ''}" data-k="${h.id}" data-hold="${h.id}" style="animation-name:${ui.enter};animation-delay:${i * 45}ms"><div class="ti-row">
+<a href="#/editar/${h.id}" class="nm${x.failed ? ' fail' : x.done && !run ? ' done' : ''}"><span class="n">${esc(h.name)}</span><span class="s">${esc(base + ' · ' + tail)}</span></a>
 <span class="clock tnum">${run ? clk(ms) : hm(ms)}</span>${btn}</div>
 <div class="bar"><span style="width:${pct}%;animation-delay:${i * 45}ms"></span></div></li>`;
   }
   function habSub(idx, x, k) {
     const h = x.h;
     const pre = h.type === 'count' ? (h.target === 1 ? '1 vez por dia' : h.target + ' vezes por dia') : '';
+    if (x.failed && h.freq !== 'daily') return (pre ? pre + ' · ' : '') + (h.freq === 'weekly' ? h.perWeek + 'x por semana' : daysList(h.days)) + ' · falhei';
     if (h.freq === 'weekly') return (pre ? pre + ' · ' : '') + h.perWeek + 'x por semana · ' + x.weekCount + ' de ' + h.perWeek + ' na semana';
     if (h.freq === 'days') return (pre ? pre + ' · ' : '') + daysList(h.days);
+    if (x.failed) return (pre || 'todo dia') + ' · falhei';
     const st = habitStreak(idx, h, k);
     return (pre || 'todo dia') + (st >= 2 ? ' · ' + st + ' dias seguidos' : '');
   }
   function habItem(idx, x, k, i) {
     const h = x.h, v = x.v || 0, isC = h.type === 'count';
-    const label = isC ? 'somar 1 em ' + h.name + ', ' + v + ' de ' + h.target : (x.done ? 'desmarcar ' : 'marcar ') + h.name;
-    const inner = x.done ? I.check : (isC ? `<span class="bump" style="animation-name:${v % 2 ? 'odia-bump' : 'odia-bump2'}">${v}/${h.target}</span>` : '');
-    return `<li class="hi li-in" data-k="${h.id}" style="animation-name:${ui.enter};animation-delay:${i * 45}ms"><a href="#/editar/${h.id}" class="nm${x.done ? ' done' : ''}"><span class="n">${esc(h.name)}</span><span class="s">${esc(habSub(idx, x, k))}</span></a>${isC && v > 0 ? `<button type="button" class="dec" data-act="dec" data-arg="${h.id}" aria-label="tirar 1 de ${esc(h.name)}">−</button>` : ''}<button type="button" class="circ${x.done ? ' on' : ''}" data-act="tap" data-arg="${h.id}" aria-pressed="${x.done}" aria-label="${esc(label)}">${inner}</button></li>`;
+    const label = x.failed ? 'desfazer falhei em ' + h.name : isC ? 'somar 1 em ' + h.name + ', ' + v + ' de ' + h.target : (x.done ? 'desmarcar ' : 'marcar ') + h.name;
+    const inner = x.failed ? I.x : x.done ? I.check : (isC ? `<span class="bump" style="animation-name:${v % 2 ? 'odia-bump' : 'odia-bump2'}">${v}/${h.target}</span>` : '');
+    return `<li class="hi li-in${x.failed ? ' failed' : ''}" data-k="${h.id}" data-hold="${h.id}" style="animation-name:${ui.enter};animation-delay:${i * 45}ms"><a href="#/editar/${h.id}" class="nm${x.failed ? ' fail' : x.done ? ' done' : ''}"><span class="n">${esc(h.name)}</span><span class="s">${esc(habSub(idx, x, k))}</span></a>${isC && v > 0 && !x.failed ? `<button type="button" class="dec" data-act="dec" data-arg="${h.id}" aria-label="tirar 1 de ${esc(h.name)}">−</button>` : ''}<button type="button" class="circ${x.failed ? ' fail' : x.done ? ' on' : ''}" data-act="tap" data-arg="${h.id}" aria-pressed="${x.done}" aria-label="${esc(label)}">${inner}</button></li>`;
   }
   function vHoje(idx) {
     const b = ui.back, word = WORD[b];
     const k = addDays(idx.T, -b);
     const sum = daySummary(idx, k);
-    const timed = sum.shown.filter((x) => x.h.type === 'time');
-    const rest = sum.shown.filter((x) => x.h.type !== 'time');
+    // o que ainda dá pra fazer em cima; feitos depois; o que deu errado no fim
+    const all = sum.shown.filter((x) => x.h.type === 'time').concat(sum.shown.filter((x) => x.h.type !== 'time'));
+    const rank = (x) => (x.failed ? 2 : x.done ? 1 : 0);
+    const ordered = all.map((x, i) => [x, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map((e) => e[0]);
     const streak = streakRun(idx, k).length;
     const label = (b ? word + ', ' : '') + dateLong(k);
     const anim = `style="animation-name:${ui.enter}"`;
@@ -718,10 +743,18 @@ ${b ? `<div class="pastbar in"><span>editando ${word}</span><button type="button
 </div><span class="big64 tnum enter" ${anim}>${hm(dayTotal(idx, k))}</span><span class="f15 gray">focado ${word}</span></section>
 <div class="stats"><div class="stat"><b class="tnum">${sum.done}/${sum.due}</b><span>hábitos</span></div><div class="stat"><b class="tnum">${idx.pomos.get(k) || 0}</b><span>pomodoros</span></div><div class="stat"><b class="tnum">${streak}</b><span>dias seguidos</span></div></div>
 <div class="lhead"><h2>hábitos · ${sum.done} de ${sum.due}</h2><a href="#/novo">+ hábito</a></div>
-<ul class="list">${timed.map((x, i) => timeItem(idx, x, k, !b, i)).join('')}${rest.map((x, i) => habItem(idx, x, k, timed.length + i)).join('')}</ul>`;
+<ul class="list">${ordered.map((x, i) => (x.h.type === 'time' ? timeItem(idx, x, k, !b, i) : habItem(idx, x, k, i))).join('')}</ul>`;
+    if (!Object.keys(S.fails).length && ordered.length) out += `<p class="offline fade">deu errado? segure o hábito e marque falhei.</p>`;
     if (sum.off.length) out += `<p class="offline fade">${b ? word + ' foi folga de: ' : 'hoje é folga de: '}${esc(sum.off.map((x) => x.h.name).join(', '))}</p>`;
     if (sum.closed.length) out += `<p class="offline fade">semana fechada: ${esc(sum.closed.map((x) => x.h.name).join(', '))}</p>`;
-    return out + '</main>' + nav('hoje');
+    out += '</main>' + nav('hoje');
+    const hh = ui.hold && hab(ui.hold);
+    if (hh) {
+      const x = habitDay(idx, hh, k);
+      out += sheet('hold-t', `<h2 id="hold-t">${esc(hh.name)}</h2><p>${x.failed ? 'marcado como falhei ' + word + '.' : 'deu errado ' + word + '? ele vai pro fim da lista e conta como não feito.'}</p>
+<div class="acts">${x.failed ? `<button type="button" class="btn" data-act="unfail" data-arg="${hh.id}">desfazer falhei</button>` : `<button type="button" class="btn" data-act="fail" data-arg="${hh.id}">falhei ${word}</button>`}<button type="button" class="btn ghost" data-act="holdEdit" data-arg="${hh.id}">editar hábito</button><button type="button" class="btn ghost" data-act="closeSheet">cancelar</button></div>`);
+    }
+    return out;
   }
 
   // ─────────────────────────── tela: foco
@@ -1683,7 +1716,7 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
     ui.route = r.route; ui.param = r.param; ui.query = r.query;
     if (r.route !== 'retro') { clearTimeout(retroTimer); cancelAnimationFrame(retroAnim); }
     if (changed) {
-      closeSaveView();
+      closeSaveView(); ui.hold = null;
       ui.formFor = sig; ui.confirm = null; ui.colorEdit = null; ui.enter = 'odia-up'; ui.lastProg = null;
       if (r.route !== 'hoje') ui.back = 0;
       if (r.route !== 'foco') ui.focoSheet = false;
@@ -1723,9 +1756,23 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
 
   const A = {
     back() { back(); },
-    closeSheet() { ui.confirm = null; ui.focoSheet = false; },
+    closeSheet() { ui.confirm = null; ui.focoSheet = false; ui.hold = null; },
+    fail(id, el, t) {
+      const h = hab(id); if (!h) return;
+      const k = addDays(keyAt(t), -ui.back);
+      if (!S.fails[k]) S.fails[k] = {};
+      S.fails[k][h.id] = 1;
+      if (h.type === 'check') setMark(h, k, 0);
+      ui.hold = null; save();
+    },
+    unfail(id, el, t) {
+      const h = hab(id); if (!h) return;
+      unfailDay(h, addDays(keyAt(t), -ui.back));
+      ui.hold = null; save();
+    },
+    holdEdit(id) { ui.hold = null; go('#/editar/' + id); },
     // hoje
-    dayBack() { if (ui.back < 2) { ui.back++; setEnter('l'); } },
+    dayBack() { if (ui.back < 2) { ui.back++; ui.hold = null; setEnter('l'); } },
     dayFwd() { if (ui.back > 0) { ui.back--; setEnter('r'); } },
     today() { if (ui.back) { ui.back = 0; setEnter('r'); } },
     toggleRun(id, el, t) {
@@ -1735,6 +1782,7 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
     tap(id, el, t) {
       const h = hab(id); if (!h) return;
       const k = addDays(keyAt(t), -ui.back);
+      if (isFailed(h, k)) { unfailDay(h, k); save(); return; }
       const v = markVal(h, k);
       let nv = v;
       if (h.type === 'count') { if (v < h.target) nv = v + 1; else return; }
@@ -1835,6 +1883,7 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
       S.habits = S.habits.filter((h) => h.id !== id);
       S.sessions = S.sessions.filter((s) => s.hid !== id);
       for (const k of Object.keys(S.marks)) { delete S.marks[k][id]; if (!Object.keys(S.marks[k]).length) delete S.marks[k]; }
+      for (const k of Object.keys(S.fails)) { delete S.fails[k][id]; if (!Object.keys(S.fails[k]).length) delete S.fails[k]; }
       ui.confirm = null;
       save(); back();
     },
@@ -1932,6 +1981,11 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
     try { localStorage.setItem(KEY + ':tema', t); } catch (e) { /* ok */ }
   }
   if (darkMq) { if (darkMq.addEventListener) darkMq.addEventListener('change', applyTheme); else if (darkMq.addListener) darkMq.addListener(applyTheme); }
+  function unfailDay(h, k) {
+    if (!S.fails[k]) return;
+    delete S.fails[k][h.id];
+    if (!Object.keys(S.fails[k]).length) delete S.fails[k];
+  }
   function setMark(h, k, v) {
     if (!S.marks[k]) S.marks[k] = {};
     if (v > 0) S.marks[k][h.id] = v; else delete S.marks[k][h.id];
@@ -1961,7 +2015,13 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
         if (ac.nodeType === 1) morphEl(ac, bc);
         else if (ac.nodeValue !== bc.nodeValue) ac.nodeValue = bc.nodeValue;
         ac = ac.nextSibling;
-      } else { const an = ac.nextSibling; a.replaceChild(bc, ac); ac = an; }
+      } else {
+        const key = bc.nodeType === 1 && bc.getAttribute('data-k');
+        let m = null;
+        if (key) for (let x = ac.nextSibling; x; x = x.nextSibling) if (x.nodeType === 1 && x.nodeName === bc.nodeName && x.getAttribute('data-k') === key) { m = x; break; }
+        if (m) { a.insertBefore(m, ac); morphEl(m, bc); }
+        else { const an = ac.nextSibling; a.replaceChild(bc, ac); ac = an; }
+      }
       bc = bn;
     }
     while (ac) { const an = ac.nextSibling; a.removeChild(ac); ac = an; }
@@ -2010,7 +2070,17 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
     if (ui.toast) html += `<div class="toast${ui.toastLow || !['hoje', 'foco', 'ritmo'].includes(ui.route) ? ' low' : ''}" role="status">${esc(ui.toast)}</div>`;
     const tpl = document.createElement('div');
     tpl.innerHTML = html;
+    const before = new Map();
+    root.querySelectorAll('.list > li[data-hold]').forEach((li) => before.set(li.getAttribute('data-k'), li.getBoundingClientRect().top));
     morphChildren(root, tpl);
+    if (before.size && !reduceMotion()) {
+      root.querySelectorAll('.list > li[data-hold]').forEach((li) => {
+        const y0 = before.get(li.getAttribute('data-k'));
+        if (y0 == null || !li.animate) return;
+        const d = y0 - li.getBoundingClientRect().top;
+        if (Math.abs(d) > 1) li.animate([{ translate: '0 ' + d + 'px' }, { translate: '0 0' }], { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      });
+    }
     if (ui.route === 'exportar') drawPreview(idx);
     if (ui.route === 'retro') drawRetro(idx);
   }
@@ -2032,6 +2102,27 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
       go(a.getAttribute('href'), a.hasAttribute('data-tab'));
     }
   });
+  let holdT = 0, holdXY = null, holdFired = false;
+  function openHold(id) { if (hab(id)) { ui.hold = id; render(); } }
+  root.addEventListener('pointerdown', (e) => {
+    holdFired = false;
+    const li = e.target.closest('[data-hold]');
+    clearTimeout(holdT);
+    if (!li || (e.button && e.button !== 0)) return;
+    holdXY = [e.clientX, e.clientY];
+    holdT = setTimeout(() => { holdFired = true; openHold(li.getAttribute('data-hold')); }, 480);
+  });
+  root.addEventListener('pointermove', (e) => { if (holdXY && Math.hypot(e.clientX - holdXY[0], e.clientY - holdXY[1]) > 10) clearTimeout(holdT); });
+  ['pointerup', 'pointercancel'].forEach((ev) => root.addEventListener(ev, () => clearTimeout(holdT)));
+  window.addEventListener('scroll', () => clearTimeout(holdT), { passive: true });
+  root.addEventListener('click', (e) => { if (holdFired) { holdFired = false; e.preventDefault(); e.stopPropagation(); } }, true);
+  root.addEventListener('contextmenu', (e) => {
+    const li = e.target.closest('[data-hold]');
+    if (!li) return;
+    e.preventDefault();
+    clearTimeout(holdT);
+    if (ui.hold !== li.getAttribute('data-hold')) openHold(li.getAttribute('data-hold'));
+  });
   root.addEventListener('input', (e) => {
     const el = e.target.closest('[data-input]');
     if (el) act(el.dataset.input, el.dataset.arg != null ? el.dataset.arg : el.value, el);
@@ -2042,7 +2133,7 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && ui.saveView) { closeSaveView(); render(); return; }
-    if (e.key === 'Escape' && (ui.confirm || ui.focoSheet)) { ui.confirm = null; ui.focoSheet = false; render(); return; }
+    if (e.key === 'Escape' && (ui.confirm || ui.focoSheet || ui.hold)) { ui.confirm = null; ui.focoSheet = false; ui.hold = null; render(); return; }
     if (ui.route === 'retro') {
       if (e.key === 'Escape') back();
       else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { act('retroGo', e.key === 'ArrowRight' ? '1' : '-1'); }
