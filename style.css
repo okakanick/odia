@@ -481,3 +481,9 @@ input[type="time"]::-webkit-date-and-time-value { text-align: left; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .retro .segs i.now { transform: scaleX(1); }
 }
+
+
+/* foco: cronômetro ou pomodoro */
+.focomode { margin-top: 8px; }
+button.runbanner { width: 100%; text-align: left; font: inherit; color: inherit; }
+.fields3.adj { grid-template-columns: repeat(2, minmax(0, 1fr)); }
