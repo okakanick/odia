@@ -2,25 +2,14 @@
 
 hábitos e foco. sem login, sem servidor, sem notificação. tudo fica no aparelho de quem usa.
 
-## antes de publicar: a fonte
-
-o app usa a fonte Orbit, que vai dentro dele (nada é carregado da internet).
-falta só o arquivo:
-
-1. baixe este zip, que já vem só com latin + latin-ext, peso regular, em woff2:
-   https://gwfh.mranftl.com/api/fonts/orbit?download=zip&subsets=latin,latin-ext&variants=regular&formats=woff2
-   (se o link não funcionar: abra https://gwfh.mranftl.com/fonts/orbit, marque só **latin** e **latin-ext**, estilo **regular**, escolha **modern browsers** e baixe)
-2. pegue o arquivo `.woff2` de dentro do zip e renomeie pra `orbit.woff2`
-3. coloque em `fonts/orbit.woff2` (a licença `OFL.txt` já está nessa pasta)
-
-sem esse arquivo o app funciona igual, só que com a fonte do sistema.
+abre em: https://okakanick.github.io/odia/
 
 ## publicar no github pages
 
 1. crie um repositório chamado `odia` no github
 2. suba todos os arquivos desta pasta pra raiz do repositório
 3. no repositório: **settings → pages → build and deployment → source: deploy from a branch**, branch `main`, pasta `/ (root)` → save
-4. em um ou dois minutos o site fica em `https://seunome.github.io/odia/`
+4. em um ou dois minutos o site fica em `https://okakanick.github.io/odia/`
 
 todos os caminhos são relativos, então funciona nesse subcaminho sem mudar nada.
 
@@ -45,5 +34,5 @@ o app guarda tudo em cache pra funcionar offline. depois de mudar qualquer arqui
 
 - `index.html`, `style.css`, `app.js`: o app inteiro, html + css + javascript puro, sem build
 - `manifest.webmanifest`, `sw.js`: o que faz ele ser instalável e funcionar offline
-- `fonts/`: a fonte Orbit e a licença
+- `fonts/`: a fonte Orbit (só latin e latin-ext, um peso) e a licença OFL
 - `icons/`: ícones da tela de início
