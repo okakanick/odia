@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<link rel="icon" type="image/png" href="../icons/icon-192.png">
+<title>odia · testes</title>
+<style>
+  @font-face { font-family: 'Orbit'; src: url('../fonts/orbit.woff2') format('woff2'); }
+  body { margin: 0; padding: 40px 28px; font: 15px/1.5 'Orbit', system-ui, sans-serif; background: #ffffff; color: #111111; max-width: 640px; }
+  h1 { font-weight: 400; font-size: 32px; margin: 0 0 4px; }
+  p { margin: 0 0 24px; color: #767676; }
+  #sum { color: #111111; font-size: 18px; margin-bottom: 24px; }
+  ol { margin: 0; padding: 0; list-style: none; }
+  li { padding: 10px 0; border-bottom: 1px solid #ebebeb; }
+  li span { color: #767676; font-size: 13px; display: block; }
+  li.no { color: #111111; }
+  li.no span { color: #111111; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #000000; color: #f2f2f2; } #sum, li.no, li.no span { color: #f2f2f2; } li { border-color: #1f1f1f; } p, li span { color: #8c8c8c; }
+  }
+</style>
+</head>
+<body>
+<h1>odia · testes</h1>
+<p>as regras do odia, conferidas aqui no seu navegador. usa um armazenamento separado: seus dados não são tocados.</p>
+<div id="sum" role="status">rodando…</div>
+<ol id="out"></ol>
+<div id="app" hidden></div>
+<input type="file" id="importfile" hidden>
+<script src="./setup.js"></script>
+<script src="../app.js"></script>
+<script src="./tests.js"></script>
+</body>
+</html>
