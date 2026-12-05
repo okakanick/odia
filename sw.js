@@ -1,10 +1,10 @@
 /* odia · service worker
    cache-first: depois do primeiro acesso, tudo abre sem internet.
-   pra publicar uma correção, troque o número da versão abaixo (odia-v5 → odia-v6).
+   pra publicar uma correção, troque o número da versão abaixo (odia-v6 → odia-v7).
    quem já instalou recebe a versão nova sozinho: o app confere ao abrir e
    recarrega na hora (ou na próxima vez que voltar pra ele, se você já estiver mexendo). */
 
-const CACHE = 'odia-v5';
+const CACHE = 'odia-v6';
 
 const CORE = [
   './',
@@ -43,7 +43,11 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
+  // o app é uma página só (as telas vivem depois do #): abrir o odia sempre devolve o index.html guardado.
+  // outras páginas do site (os testes, a licença) vão direto pra rede.
   if (req.mode === 'navigate') {
+    const scope = new URL(self.registration.scope).pathname;
+    if (url.pathname !== scope && url.pathname !== scope + 'index.html') return;
     event.respondWith((async () => {
       const cache = await caches.open(CACHE);
       const hit = (await cache.match('./index.html')) || (await cache.match('./'));

@@ -1,14 +1,18 @@
 /* odia · hábitos e foco
    sem servidor, sem login, sem notificação. tudo fica neste aparelho.
    tempo é sempre calculado a partir do horário de início guardado,
-   nunca somado de segundo em segundo: conta certo com o app fechado. */
+   nunca somado de segundo em segundo: conta certo com o app fechado.
+   código aberto · copyright (c) 2026 okakanick · licença gpl-3.0 (ver LICENSE) */
 'use strict';
 (function () {
 
   // ─────────────────────────── constantes
 
   const SCHEMA = 1;
-  const KEY = 'odia';
+  // a página de testes (tests/) liga esse modo: usa outro armazenamento e nunca toca nos dados de verdade
+  const TEST = !!window.__ODIA_TEST__;
+  const KEY = TEST ? 'odia-teste' : 'odia';
+  const REPO = 'https://github.com/okakanick/odia';
   const MIN = 60000;
   const DS = ['s', 't', 'q', 'q', 's', 's', 'd'];
   const DABBR = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
@@ -21,7 +25,7 @@
   const IDEAS = ['beber água', 'ler', 'treinar', 'meditar', 'dormir cedo', 'estudar 1h por dia'];
   const TYPES = [['check', 'sim/não'], ['count', 'quantidade'], ['time', 'tempo']];
   const FREQS = [['daily', 'todo dia'], ['days', 'dias'], ['weekly', 'x/semana']];
-  const TPLS = [['dia', 'o dia'], ['bomdia', 'bom dia'], ['pomo', 'pomodoro'], ['mais', '+1 −1'], ['querer', 'tem que querer'], ['noite', 'tem dia que parece noite']];
+  const TPLS = [['dia', 'o dia'], ['semana', 'a semana'], ['bomdia', 'bom dia'], ['pomo', 'pomodoro'], ['lista', 'lista'], ['relogio', '24 horas'], ['mais', '+1 −1'], ['querer', 'tem que querer'], ['mes', 'um dia de cada vez'], ['noite', 'tem dia que parece noite']];
 
   // ─────────────────────────── utilidades
 
@@ -63,6 +67,33 @@
   const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const canShareFiles = (() => { try { return !!(navigator.share && navigator.canShare && navigator.canShare({ files: [new File([''], 'odia.png', { type: 'image/png' })] })); } catch (e) { return false; } })();
   const isStandalone = () => (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+  // instalar: no iphone e no safari do mac, o app instalado não enxerga o que foi feito no navegador.
+  // dentro do instagram (e de outros apps) nem dá pra instalar, e o que se faz ali fica preso ali.
+  const UA = navigator.userAgent || '';
+  const isAndroid = /Android/i.test(UA);
+  const isMacSafari = !isIOS && /Macintosh/.test(UA) && /Version\/[\d.]+.*Safari\//.test(UA) && !/Chrome|Chromium|CriOS|Edg|Firefox|FxiOS|OPR/.test(UA);
+  const inApp = /Instagram|FBAN|FBAV|FB_IAB|FBIOS|Barcelona|musical_ly|BytedanceWebview|TikTok|Twitter|LinkedInApp|Snapchat|Line\/|GSA\//.test(UA) || (isAndroid && /; wv\)/.test(UA)) || (isIOS && !/Safari\//.test(UA) && !isStandalone());
+  const inAppName = /Instagram/.test(UA) ? 'do instagram' : /Barcelona/.test(UA) ? 'do threads' : /FBAN|FBAV|FB_IAB|FBIOS/.test(UA) ? 'do facebook' : /musical_ly|BytedanceWebview|TikTok/.test(UA) ? 'do tiktok' : 'de outro app';
+  let installEvt = null;
+  function installKind() {
+    if (isStandalone()) return '';
+    if (inApp) return 'inapp';
+    if (isIOS) return 'ios';
+    if (isMacSafari) return 'mac';
+    if (installEvt) return 'prompt';
+    if (isAndroid) return 'android';
+    return 'other';
+  }
+  const INSTALL = {
+    inapp: 'no menu ••• deste app, escolha abrir no navegador (safari ou chrome) e instala por lá.',
+    ios: 'no safari: compartilhar → adicionar à tela de início. no ios 26, o compartilhar fica no •••.',
+    mac: 'no safari: arquivo → adicionar ao dock.',
+    prompt: 'toque em instalar e confirme.',
+    android: 'no chrome: menu ⋮ → instalar app.',
+    other: 'no chrome ou no edge, pelo ícone de instalar na barra de endereço. no celular, na tela de início.'
+  };
+  // onde o que foi feito no navegador não vai junto pro app instalado
+  const isolated = (kind) => kind === 'ios' || kind === 'mac' || kind === 'inapp';
 
   // ─────────────────────────── dados
 
@@ -70,7 +101,7 @@
   function freshPomo(cfg) { return { phase: 'focus', running: false, endsAt: 0, left: cfg.focus * MIN, cycle: 0, segs: [], segStart: 0, target: '', other: '', chainStart: 0 }; }
   function defaults() {
     const cfg = defaultCfg();
-    return { v: SCHEMA, habits: [], marks: {}, fails: {}, sessions: [], running: null, pomoCfg: cfg, pomo: freshPomo(cfg), settings: { idle: 120, tema: 'sistema', foco: 'crono' }, seen: {}, lastBackup: null };
+    return { v: SCHEMA, habits: [], marks: {}, fails: {}, sessions: [], running: null, pomoCfg: cfg, pomo: freshPomo(cfg), settings: { idle: 120, tema: 'sistema', foco: 'crono', tela: true }, seen: {}, lastBackup: null, bkSeen: '', hideInstall: 0 };
   }
 
   function cleanHabit(h) {
@@ -128,10 +159,13 @@
     o.pomo = Object.assign(freshPomo(o.pomoCfg), raw.pomo && typeof raw.pomo === 'object' ? raw.pomo : {});
     if (!Array.isArray(o.pomo.segs)) o.pomo.segs = [];
     const rs = raw.settings || {};
-    o.settings = { idle: [0, 60, 120, 180].includes(rs.idle) ? rs.idle : 120, tema: ['sistema', 'claro', 'escuro'].includes(rs.tema) ? rs.tema : 'sistema', foco: rs.foco === 'pomo' ? 'pomo' : 'crono' };
+    o.settings = { idle: [0, 60, 120, 180].includes(rs.idle) ? rs.idle : 120, tema: ['sistema', 'claro', 'escuro'].includes(rs.tema) ? rs.tema : 'sistema', foco: rs.foco === 'pomo' ? 'pomo' : 'crono', tela: rs.tela !== false };
     o.seen = {};
     if (raw.seen && typeof raw.seen === 'object') for (const k of Object.keys(raw.seen)) if (/^\d{4}(-\d{2})?$/.test(k)) o.seen[k] = 1;
     o.lastBackup = Number.isFinite(raw.lastBackup) ? raw.lastBackup : null;
+    // o mês em que a pessoa dispensou a sugestão de backup, e até quando o aviso de instalar fica escondido
+    o.bkSeen = /^\d{4}-\d{2}$/.test(raw.bkSeen || '') ? raw.bkSeen : '';
+    o.hideInstall = Number.isFinite(raw.hideInstall) ? raw.hideInstall : 0;
     o.v = SCHEMA;
     return o;
   }
@@ -310,29 +344,51 @@
 
   // ─────────────────────────── índice do dia (recalculado a cada desenho)
 
+  // o que vem das sessões guardadas só muda quando os dados mudam (rev), então fica pronto entre um
+  // desenho e outro; a cada desenho só entra por cima o tempo que está rodando agora.
+  // quem lê o índice nunca altera essas listas.
+  let base = { rev: -1, S: null };
+  function putSess(b, s) {
+    const k = keyAt(s.start);
+    let list = b.byDay.get(k);
+    if (!list) b.byDay.set(k, (list = []));
+    list.push(s);
+    const h = s.hid && hab(s.hid);
+    const hk = h && h.type === 'time' ? h.id : '~';
+    let m = b.ms.get(k);
+    if (!m) b.ms.set(k, (m = new Map()));
+    const dur = s.end - s.start;
+    m.set(hk, (m.get(hk) || 0) + dur);
+    m.set('*', (m.get('*') || 0) + dur);
+    if (s.pomo) b.pomoMs.set(k, (b.pomoMs.get(k) || 0) + dur);
+    if (s.pomoDone) b.pomos.set(k, (b.pomos.get(k) || 0) + 1);
+  }
+  function baseIndex() {
+    if (base.rev === rev && base.S === S) return base;
+    const b = { rev, S, ms: new Map(), byDay: new Map(), pomos: new Map(), pomoMs: new Map(), first: '9999-12-31' };
+    S.sessions.forEach((s) => putSess(b, s));
+    S.habits.forEach((h) => { if (h.created < b.first) b.first = h.created; });
+    for (const k of b.byDay.keys()) if (k < b.first) b.first = k;
+    base = b;
+    return b;
+  }
   function buildIndex(t) {
-    const T = keyAt(t);
-    const ms = new Map(), byDay = new Map(), pomos = new Map(), pomoMs = new Map();
-    const put = (s) => {
-      const k = keyAt(s.start);
-      if (!byDay.has(k)) byDay.set(k, []);
-      byDay.get(k).push(s);
-      const h = s.hid && hab(s.hid);
-      const hk = h && h.type === 'time' ? h.id : '~';
-      let m = ms.get(k);
-      if (!m) ms.set(k, (m = new Map()));
-      const dur = s.end - s.start;
-      m.set(hk, (m.get(hk) || 0) + dur);
-      m.set('*', (m.get('*') || 0) + dur);
-      if (s.pomo) pomoMs.set(k, (pomoMs.get(k) || 0) + dur);
-      if (s.pomoDone) pomos.set(k, (pomos.get(k) || 0) + 1);
-    };
-    S.sessions.forEach(put);
-    if (S.running && t > S.running.start) splitDays(S.running.start, t).forEach(([a, b]) => put({ id: 'live', hid: S.running.hid, other: S.running.other || '', start: a, end: b, live: true }));
-    let first = T;
-    S.habits.forEach((h) => { if (h.created < first) first = h.created; });
-    for (const k of byDay.keys()) if (k < first) first = k;
-    return { t, T, Y: addDays(T, -1), Y2: addDays(T, -2), ms, byDay, pomos, pomoMs, memo: new Map(), first };
+    const T = keyAt(t), b = baseIndex();
+    let ms = b.ms, byDay = b.byDay, first = b.first < T ? b.first : T;
+    if (S.running && t > S.running.start) {
+      ms = new Map(ms); byDay = new Map(byDay);
+      splitDays(S.running.start, t).forEach(([a, e]) => {
+        const s = { id: 'live', hid: S.running.hid, other: S.running.other || '', start: a, end: e, live: true };
+        const k = keyAt(a), h = s.hid && hab(s.hid), hk = h && h.type === 'time' ? h.id : '~', dur = e - a;
+        byDay.set(k, (byDay.get(k) || []).concat([s]));
+        const m = new Map(ms.get(k) || []);
+        m.set(hk, (m.get(hk) || 0) + dur);
+        m.set('*', (m.get('*') || 0) + dur);
+        ms.set(k, m);
+        if (k < first) first = k;
+      });
+    }
+    return { t, T, Y: addDays(T, -1), Y2: addDays(T, -2), ms, byDay, pomos: b.pomos, pomoMs: b.pomoMs, memo: new Map(), first };
   }
   function memo(idx, key, fn) { if (idx.memo.has(key)) return idx.memo.get(key); const v = fn(); idx.memo.set(key, v); return v; }
   const dayMs = (idx, hk, k) => { const m = idx.ms.get(k); return (m && m.get(hk)) || 0; };
@@ -394,27 +450,53 @@
       return { list, shown, done: shown.filter((x) => x.done).length, due: shown.length, off: list.filter((x) => x.off), closed: list.filter((x) => x.closed) };
     });
   }
-  // dias seguidos: o dia conta se pelo menos 1 hábito foi feito
-  function streakRun(idx, k) {
-    return memo(idx, 'st|' + k, () => {
-      let d = k;
-      if (daySummary(idx, d).done === 0) d = addDays(d, -1);
-      const days = [];
-      while (d >= idx.first && daySummary(idx, d).done > 0) { days.push(d); d = addDays(d, -1); }
-      return days;
+  // dias seguidos: o dia conta se pelo menos 1 hábito foi feito.
+  // um dia que já passou só muda quando os dados mudam, então a conta dos dias passados fica guardada
+  // entre um desenho e outro (com anos de histórico, refazer tudo duas vezes por segundo pesa).
+  let past = { sig: '', S: null, day: new Map(), hab: new Map() };
+  function pastMemo(idx) {
+    const r = S.running, sig = rev + '|' + idx.T + '|' + (r ? (r.hid || '~') + r.start : '');
+    if (past.sig !== sig || past.S !== S) past = { sig, S, day: new Map(), hab: new Map() };
+    return past;
+  }
+  // quantos dias seguidos com hábito feito terminam em d (d já passou)
+  function chainTo(idx, d) {
+    const c = pastMemo(idx).day, stack = [];
+    let n = 0;
+    while (d >= idx.first) {
+      if (c.has(d)) { n = c.get(d); break; }
+      if (daySummary(idx, d).done === 0) { c.set(d, 0); break; }
+      stack.push(d); d = addDays(d, -1);
+    }
+    for (let i = stack.length - 1; i >= 0; i--) c.set(stack[i], ++n);
+    return n;
+  }
+  // a sequência que vale num dia: se o dia ainda não teve hábito feito, conta até a véspera
+  function streakLen(idx, k) {
+    return memo(idx, 'sl|' + k, () => {
+      if (daySummary(idx, k).done > 0) return k < idx.T ? chainTo(idx, k) : 1 + chainTo(idx, addDays(k, -1));
+      return chainTo(idx, addDays(k, -1));
     });
   }
-  function habitStreak(idx, h, k) {
-    let d = k;
-    if (!habitDay(idx, h, d).done) d = addDays(d, -1);
+  // o mesmo pra um hábito só: dia de folga não conta nem quebra
+  function hchainTo(idx, h, d) {
+    const pm = pastMemo(idx);
+    let c = pm.hab.get(h.id);
+    if (!c) pm.hab.set(h.id, (c = new Map()));
+    const stack = [];
     let n = 0, guard = 0;
     while (d >= h.created && guard++ < 4000) {
+      if (c.has(d)) { n = c.get(d); break; }
       const x = habitDay(idx, h, d);
-      if (x.off) { d = addDays(d, -1); continue; }
-      if (!x.done) break;
-      n++; d = addDays(d, -1);
+      if (!x.off && !x.done) { c.set(d, 0); break; }
+      stack.push([d, !!x.off]); d = addDays(d, -1);
     }
+    for (let i = stack.length - 1; i >= 0; i--) { if (!stack[i][1]) n++; c.set(stack[i][0], n); }
     return n;
+  }
+  function habitStreak(idx, h, k) {
+    if (habitDay(idx, h, k).done) return k < idx.T ? hchainTo(idx, h, k) : 1 + hchainTo(idx, h, addDays(k, -1));
+    return hchainTo(idx, h, addDays(k, -1));
   }
 
   // ─────────────────────────── estado da interface
@@ -602,7 +684,8 @@
       let cmp = '';
       if (!year && st.prev) { const d = Math.round(((st.focus - st.prev) / st.prev) * 100); cmp = d === 0 ? 'igual ao mês anterior.' : Math.abs(d) + '% a ' + (d > 0 ? 'mais' : 'menos') + ' que o mês anterior.'; }
       slides.push({ kind: 'num', aria: hm(st.focus) + ' de foco', kicker: 'tempo focado', size: 56, big: hm(st.focus), lines: L('de foco em ' + em + '.', hm(st.focus / n) + ' por dia, em média.', cmp) });
-      if (year) {
+      // o mês mais forte só faz sentido com pelo menos dois meses de foco no ano
+      if (year && st.months.filter((v) => v > 0).length >= 2) {
         const mx = Math.max(...st.months), bi = st.months.indexOf(mx);
         slides.push({ kind: 'meses', aria: 'o mês mais forte: ' + MONF[bi], kicker: 'o mês mais forte', size: 44, big: MONF[bi], lines: L(hm(mx) + ' focado.'), bars: st.months.map((v, i) => ({ l: 'jfmamjjasond'[i], r: v / mx, on: i === bi })) });
       }
@@ -627,17 +710,19 @@
       slides.push({ kind: 'num', aria: 'o melhor dia: ' + dayName(st.bestDay), kicker: 'o melhor dia', size: 44, big: dd.getDate() + ' de\n' + MONF[dd.getMonth()], lines: L(d.tot ? hm(d.tot) + ' focado.' : '', d.due ? d.done + ' de ' + d.due + ' hábitos feitos.' : '') });
     }
     if (year) {
-      const heat = [], ws = weekStart(P.start);
-      for (let i = 0; i < 371; i++) {
+      // quem começou no meio do ano vê o mapa só a partir do primeiro dia, não um ano quase vazio
+      const from = st.days.length ? st.days[0] : P.start, cut = from > P.start;
+      const heat = [], ws = weekStart(from), weeks = Math.ceil((diffDays(ws, P.end) + 1) / 7);
+      for (let i = 0; i < weeks * 7; i++) {
         const k = addDays(ws, i);
         let lv = -1;
-        if (k >= P.start && k <= P.end) {
+        if (k >= from && k <= P.end) {
           const d = st.byDay.get(k);
           lv = !d || !d.due || !d.done ? 0 : d.done / d.due <= 1 / 3 ? 1 : d.done / d.due <= 2 / 3 ? 2 : 3;
         }
         heat.push(lv);
       }
-      slides.push({ kind: 'heat', aria: st.doneDays + ' dias com hábito feito', kicker: 'o ano inteiro', size: 44, big: st.doneDays + (st.doneDays === 1 ? ' dia' : ' dias'), lines: L('com pelo menos um hábito feito.'), heat });
+      slides.push({ kind: 'heat', aria: st.doneDays + ' dias com hábito feito', kicker: cut ? 'desde ' + dayName(from) : 'o ano inteiro', size: 44, big: st.doneDays + (st.doneDays === 1 ? ' dia' : ' dias'), lines: L('com pelo menos um hábito feito.'), heat });
     }
     if (st.run.n >= 2) {
       const a = dateOf(st.run.a), b = dateOf(st.run.b);
@@ -692,6 +777,16 @@ ${segGroup('c3 sm rseg', [['preto', 'preto'], ['branco', 'branco'], ['sem', 'sem
     const cta = n === 0 ? 'criar meu hábito' : n === 1 ? 'começar com 1 hábito' : 'começar com ' + n + ' hábitos';
     const hint = n === 0 ? 'ou monte o seu do zero: sim/não, quantidade ou tempo.' : 'entram como todo dia. dá pra ajustar cada um depois, tocando no nome.';
     const arch = S.habits.some((h) => h.archived);
+    const kind = installKind();
+    // uma linha só, pra não empurrar o botão de começar: os passos ficam na folha de instalar
+    const inst = !kind ? '' : `<p class="vzinstall">${{
+      inapp: 'dentro ' + inAppName + ' não dá pra instalar. <button type="button" class="ilink" data-act="askInstall">abrir no navegador</button>',
+      ios: 'instala antes de começar: o navegador não leva seus dados pro app. <button type="button" class="ilink" data-act="askInstall">como instalar</button>',
+      mac: 'instala antes de começar: o navegador não leva seus dados pro app. <button type="button" class="ilink" data-act="askInstall">como instalar</button>',
+      prompt: 'dá pra instalar o odia como app. <button type="button" class="ilink" data-act="installNow">instalar</button>',
+      android: 'instala o odia: no chrome, menu ⋮ → instalar app.',
+      other: 'dá pra instalar o odia como app pelo chrome ou pelo edge.'
+    }[kind]}</p>`;
     return `<main class="scr vz" data-k="vazio">
 <header class="vzhead"><span class="brand">odia</span><span class="f13 gray">${esc(dateLong(idx.T))}</span></header>
 <section class="vzmain">
@@ -702,9 +797,32 @@ ${segGroup('c3 sm rseg', [['preto', 'preto'], ['branco', 'branco'], ['sem', 'sem
 <div class="chips vzideas">${ideas}</div>
 <p class="vzhint">${hint}</p>
 ${arch ? '<p class="vzhint"><a href="#/arquivados" class="gray" style="text-decoration:underline;text-underline-offset:3px">ver hábitos arquivados</a></p>' : ''}
-${isStandalone() ? '' : '<p class="vzinstall">instala o odia na tela de início pra não perder seus dados.</p>'}
+${inst}
 <div class="vzcta"><button type="button" class="btn" data-act="vazioGo">${cta}</button></div>
-</main>${nav('hoje')}`;
+</main>${nav('hoje')}${ui.confirm === 'install' ? installSheet() : ''}`;
+  }
+  // avisos curtos no topo do hoje: instalar (onde o navegador não leva os dados pro app) ou o backup do mês
+  function needBackup(idx) {
+    const M = idx.T.slice(0, 7), m1 = M + '-01';
+    return S.habits.length > 0 && +idx.T.slice(8) <= 7 && idx.first < m1 && (!S.lastBackup || keyAt(S.lastBackup) < m1) && S.bkSeen !== M;
+  }
+  function noteBar(idx) {
+    const kind = installKind();
+    const x = (act) => `<button type="button" class="x flat" data-act="${act}" aria-label="agora não">${svg(14, '0 0 18 18', '<path d="M4 4l10 10M14 4L4 14"/>')}</button>`;
+    if (isolated(kind) && S.habits.length && !(S.hideInstall > idx.t)) {
+      const txt = kind === 'inapp' ? 'dentro ' + inAppName + ', o que você faz fica preso aqui.' : 'tá no navegador: o app instalado começa do zero.';
+      return `<div class="notebar" data-k="nb-inst"><span class="t">${txt}</span><button type="button" class="go" data-act="askInstall">${kind === 'inapp' ? 'como sair' : 'levar'}</button>${x('hideInstall')}</div>`;
+    }
+    if (needBackup(idx)) return `<div class="notebar" data-k="nb-bk"><span class="t">começo de mês: guarda um backup?</span><button type="button" class="go" data-act="backupDown">baixar</button>${x('bkHide')}</div>`;
+    return '';
+  }
+  function installSheet() {
+    const kind = installKind() || 'other', has = S.habits.length > 0, carry = has && (kind === 'ios' || kind === 'mac');
+    const steps = carry ? ['baixa um backup aqui.', INSTALL[kind], 'abre o odia instalado e importa o backup em ajustes.'] : [INSTALL[kind]];
+    const intro = kind === 'inapp' ? 'dentro ' + inAppName + ' não dá pra instalar, e o que você faz aqui fica preso aqui.' : !has ? 'instalado, ele abre sem internet e guarda tudo neste aparelho.' : isolated(kind) ? 'o app instalado não enxerga o que você fez no navegador. pra levar tudo:' : 'instalado, ele abre sem internet e guarda tudo neste aparelho.';
+    return sheet('inst-t', `<h2 id="inst-t">instalar o odia</h2><p>${intro}</p>
+<ol class="steps">${steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
+<div class="acts">${carry ? '<button type="button" class="btn" data-act="backupDown">baixar backup</button>' : ''}${kind === 'inapp' ? '<button type="button" class="btn line" data-act="copyLink">copiar o link</button>' : ''}${kind === 'prompt' ? '<button type="button" class="btn" data-act="installNow">instalar</button>' : ''}<button type="button" class="btn ghost" data-act="closeSheet">pronto</button></div>`);
   }
 
   // ─────────────────────────── tela: hoje
@@ -755,12 +873,13 @@ ${isStandalone() ? '' : '<p class="vzinstall">instala o odia na tela de início 
     const all = sum.shown.filter((x) => x.h.type === 'time').concat(sum.shown.filter((x) => x.h.type !== 'time'));
     const rank = (x) => (x.failed ? 2 : x.done ? 1 : 0);
     const ordered = all.map((x, i) => [x, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map((e) => e[0]);
-    const streak = streakRun(idx, k).length;
+    const streak = streakLen(idx, k);
     const label = (b ? word + ', ' : '') + dateLong(k);
     const anim = `style="animation-name:${ui.enter}"`;
     let out = `<main class="scr" data-k="hoje">
 <header class="top"><span class="brand">odia</span><span class="icons">${storyBtn()}<a href="#/ajustes" class="ib" aria-label="ajustes">${I.sliders}</a></span></header>
 ${b ? '' : retroCard(idx)}
+${b ? '' : noteBar(idx)}
 ${!b && S.running && !S.running.hid ? `<a href="#/foco" data-tab class="runbanner in"><span class="dot6 live"></span><span class="t"><span class="f14">${esc(runName(S.running))} rodando · <span class="tnum">${clk(idx.t - S.running.start)}</span></span><span class="f13 gray">abrir o foco</span></span></a>` : ''}
 ${b ? `<div class="pastbar in"><span>editando ${word}</span><button type="button" data-act="today">voltar pra hoje</button></div>` : ''}
 <section class="dayhead"><div class="daynav">
@@ -775,6 +894,7 @@ ${b ? `<div class="pastbar in"><span>editando ${word}</span><button type="button
     if (sum.off.length) out += `<p class="offline fade">${b ? word + ' foi folga de: ' : 'hoje é folga de: '}${esc(sum.off.map((x) => x.h.name).join(', '))}</p>`;
     if (sum.closed.length) out += `<p class="offline fade">semana fechada: ${esc(sum.closed.map((x) => x.h.name).join(', '))}</p>`;
     out += '</main>' + nav('hoje');
+    if (ui.confirm === 'install') return out + installSheet();
     const hh = ui.hold && hab(ui.hold);
     if (hh && ui.adj) {
       const run = S.running && S.running.hid === hh.id && !b;
@@ -1007,7 +1127,7 @@ ${r ? `<button type="button" class="r56" data-act="askDiscard" aria-label="desca
 <p class="hint">toque num dia do gráfico pra trocar.</p>
 <ul class="list">${sess}</ul>
 <h2 class="h2s mt36">tempo na semana</h2>
-<p class="hint">${th.length ? 'toque no nome pra escolher a cor. as cores só aparecem aqui.' : 'crie um hábito de tempo pra ver a semana aqui.'}</p>
+<p class="hint">${th.length ? 'toque no nome pra escolher a cor. as cores só aparecem aqui e no story da semana.' : 'crie um hábito de tempo pra ver a semana aqui.'}</p>
 <ul class="list">${goals}</ul>
 <h2 class="h2s mt36">tempo fora dos hábitos</h2>
 <p class="hint">o que você anotou como "outro" no foco. se repete, talvez já seja um hábito.</p>
@@ -1037,7 +1157,7 @@ ${retroList(idx)}
       : 'tem play no hoje e entra no pomodoro. tempo a mais conta pra semana: fechou antes, os dias que faltam ficam feitos.';
     let out = `<main class="scr modal" data-k="${edit ? 'editar-' + f.id : 'novo'}">
 ${closeHead(edit ? 'editar hábito' : 'novo hábito', edit ? '<button type="button" class="txtbtn" data-act="askRemove">excluir</button>' : '')}
-<form class="form" onsubmit="return false" novalidate>
+<form class="form" novalidate>
 <div class="namef"><label for="nome">o que você quer repetir</label><input id="nome" class="uline" type="text" value="${esc(f.name)}" data-input="formText" data-f="name" placeholder="ex: ler 20 páginas" maxlength="80" autocomplete="off" enterkeyhint="done"></div>
 <fieldset><legend class="lg13">como conta</legend>${segGroup('c3', TYPES, f.type, 'formType')}</fieldset>`;
     if (f.type === 'count') out += `<div class="cnt in"><span class="l"><span class="f13 gray">por dia</span><span class="f20">${f.target === 1 ? '1 vez' : f.target + ' vezes'}</span></span><span class="pm"><button type="button" class="round" data-act="formTarget" data-arg="-1" aria-label="menos">−</button><button type="button" class="round" data-act="formTarget" data-arg="1" aria-label="mais">+</button></span></div>`;
@@ -1076,15 +1196,26 @@ ${closeHead(edit ? 'editar hábito' : 'novo hábito', edit ? '<button type="butt
 <div class="idles">${[[0, 'nunca'], [60, '1h'], [120, '2h'], [180, '3h']].map(([v, l]) => chip(S.settings.idle === v, l, 'setIdle', v)).join('')}</div>
 <p class="f13 gray lh" style="margin-top:10px">a pergunta aparece quando você abrir o odia de novo.</p></fieldset>
 <div class="rows">
+${canWake ? `<div class="srow"><span class="t"><span class="f15">tela acesa no foco</span><span class="f13 gray">com o tempo rodando na aba foco, a tela não apaga</span></span><button type="button" role="switch" class="switch${S.settings.tela ? ' on' : ''}" aria-checked="${S.settings.tela}" aria-label="tela acesa no foco" data-act="setTela"><span></span></button></div>` : ''}
 <button type="button" class="rowlink" data-act="pomoFromSettings"><span class="t"><span class="f15">pomodoro</span><span class="f13 gray">tempos e ciclo ficam na aba foco</span></span>${I.chev}</button>
 <a href="#/arquivados" class="rowlink"><span class="t"><span class="f15">hábitos arquivados</span><span class="f13 gray">${arch ? (arch === 1 ? '1 guardado com histórico' : arch + ' guardados com histórico') : 'nenhum'}</span></span>${I.chev}</a>
 </div>
 <section style="margin-top:28px"><h2 class="h2s" style="margin-bottom:6px">seus dados</h2>
-<p class="f14 gray lh" style="margin-bottom:4px">ficam só neste aparelho. perdeu o celular, perdeu o histórico.</p>
+<p class="f14 gray lh" style="margin-bottom:4px">ficam só neste aparelho: o odia não se conecta a nada. perdeu o celular, perdeu o histórico.</p>
 <p class="f15 lh" style="margin-bottom:12px;color:${b.ink ? 'var(--ink)' : 'var(--gray)'}">${b.txt}</p>
-<div class="grid2"><button type="button" class="btn btn48" data-act="backupDown">baixar backup</button><button type="button" class="btn btn48 line" data-act="askImport">importar backup</button></div></section>
+<div class="grid2"><button type="button" class="btn btn48" data-act="backupDown">baixar backup</button><button type="button" class="btn btn48 line" data-act="askImport">importar backup</button></div>
+<button type="button" class="wipe" data-act="askWipe">apagar tudo deste aparelho</button></section>
+<div class="rows" style="margin-top:24px">
+<a class="rowlink" href="${REPO}" target="_blank" rel="noopener"><span class="t"><span class="f15">código aberto</span><span class="f13 gray">${appVersion ? 'odia ' + appVersion + ' · ' : ''}licença gpl-3.0 · dá pra conferir tudo</span></span>${I.chev}</a>
+<a class="rowlink" href="${REPO}/issues" target="_blank" rel="noopener"><span class="t"><span class="f15">mandar sugestão</span><span class="f13 gray">as conversas sobre o odia ficam no github</span></span>${I.chev}</a>
+</div>
 <p class="f14 gray lh" style="margin-top:28px">o odia não manda notificação.<br>a vida não para.</p>
 </main>`;
+    if (ui.confirm === 'wipe') {
+      out += sheet('wipe-t', `<h2 id="wipe-t">apagar tudo?</h2>
+<p>hábitos, sessões, marcações e ajustes somem deste aparelho. não dá pra desfazer. se quiser guardar, baixa um backup antes.</p>
+<div class="acts"><button type="button" class="btn line" data-act="backupDown">baixar backup antes</button><button type="button" class="btn" data-act="wipe">apagar tudo</button><button type="button" class="btn ghost" data-act="closeSheet">cancelar</button></div>`);
+    }
     if (ui.confirm === 'import') {
       out += sheet('imp-t', `<h2 id="imp-t">importar backup?</h2>
 <p>tudo que está neste aparelho é trocado pelo que tem no arquivo. não dá pra desfazer. se quiser, baixa um backup antes.</p>
@@ -1191,7 +1322,8 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
   function exportData(idx, k) {
     const sum = daySummary(idx, k);
     const timed = sum.shown.filter((x) => x.h.type === 'time');
-    const rows = timed.map((x) => ({ name: x.h.name, val: hm(x.ms) + ' / ' + hm(x.h.mins * MIN), pct: Math.min(1, x.ms / (x.h.mins * MIN)) }));
+    // em minutos inteiros: com um tempo rodando, a prévia só redesenha quando muda o minuto
+    const rows = timed.map((x) => ({ name: x.h.name, val: hm(x.ms) + ' / ' + hm(x.h.mins * MIN), pct: Math.min(1, Math.floor(x.ms / MIN) / x.h.mins) }));
     const byName = new Map();
     (idx.byDay.get(k) || []).filter((s) => s.pomo).forEach((s) => { const n = s.hid && hab(s.hid) ? hab(s.hid).name : (s.other || 'outro'); byName.set(n, (byName.get(n) || 0) + s.end - s.start); });
     const word = WORD[clamp(diffDays(k, idx.T), 0, 2)];
@@ -1200,8 +1332,9 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
     const wh = timeHabits();
     const wg = wh.reduce((s, h) => s + weekGoal(h), 0);
     const wt = wh.reduce((s, h) => s + sumTo(weekArr(idx, h, ws), dow(k) + 1), 0);
-    const run = streakRun(idx, k);
-    const runSet = new Set(run);
+    // a sequência termina no dia (se teve hábito feito) ou na véspera
+    const streak = streakLen(idx, k), runEnd = sum.done > 0 ? k : addDays(k, -1);
+    const inRun = (d) => { const n = diffDays(d, runEnd); return n >= 0 && n < streak; };
     return {
       dateLabel: dateLong(k), dayWord: word,
       total: hm(dayTotal(idx, k)), rows,
@@ -1209,10 +1342,66 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
       habLine: sum.done + '/' + sum.due,
       plus: sum.shown.filter((x) => x.done).map((x) => x.h.name),
       minus: sum.shown.filter((x) => !x.done && !x.weekly).map((x) => x.h.name),
-      streak: run.length,
+      streak,
       weekPct: wg ? Math.round((wt / wg) * 100) + '%' : '—',
-      week: Array.from({ length: 7 }, (_, i) => { const d = addDays(ws, i); return { l: DS[i], on: runSet.has(d), now: d === k }; })
+      week: Array.from({ length: 7 }, (_, i) => { const d = addDays(ws, i); return { l: DS[i], on: inRun(d), now: d === k }; })
     };
+  }
+  // dados dos modelos novos (tudo em minutos, pra prévia não redesenhar a cada segundo)
+  const minsOf = (ms) => Math.floor(ms / MIN);
+  // a semana: barras por dia com as cores dos hábitos de tempo, como no ritmo
+  function weekStory(idx, k) {
+    const ws = weekStart(k), we = addDays(ws, 6), lim = dow(k);
+    const th = weekHabits(idx, ws, we);
+    const keys = Array.from({ length: 7 }, (_, i) => addDays(ws, i));
+    const days = keys.map((kk, i) => {
+      const fut = i > lim;
+      const plan = fut ? 0 : th.reduce((s, h) => s + (h.freq !== 'weekly' && isDueBase(h, kk) && h.created <= kk && (!h.archived || (h.archivedAt && h.archivedAt > kk)) ? h.mins : 0), 0);
+      const segs = fut ? [] : th.map((h) => [minsOf(dayMs(idx, h.id, kk)), h.color || PAL[0]]).concat([[minsOf(dayMs(idx, '~', kk)), '']]).filter((g) => g[0] > 0);
+      return { l: DS[i], n: dateOf(kk).getDate(), segs, plan, fut, sel: kk === k };
+    });
+    let done = 0, goal = 0;
+    th.forEach((h) => { done += sumTo(weekArr(idx, h, ws), lim + 1); goal += weekGoal(h); });
+    const tot = keys.slice(0, lim + 1).reduce((s, kk) => s + dayTotal(idx, kk), 0);
+    const top = Math.max(...days.map((dd) => dd.segs.reduce((a, g) => a + g[0], 0)));
+    const max = Math.max(Math.max(...days.map((dd) => dd.plan)) * 1.25, top, 60);
+    const other = days.some((dd) => dd.segs.some((g) => !g[1]));
+    return {
+      label: dayMon(ws) + ' – ' + dayMon(we), total: hm(tot),
+      line: goal ? Math.round((done / goal) * 100) + '% das ' + hm(goal) + ' planejadas' : (tot ? 'focado na semana' : 'nenhum tempo focado ainda'),
+      days, max,
+      legend: th.map((h) => [h.name, h.color || PAL[0]]).concat(other ? [['outro', '']] : [])
+    };
+  }
+  // lista: os hábitos do dia, feitos primeiro
+  function listStory(idx, k) {
+    const sum = daySummary(idx, k);
+    const rank = { ok: 0, no: 1, fail: 2 };
+    return sum.shown.filter((x) => x.h.type === 'time').concat(sum.shown.filter((x) => x.h.type !== 'time')).map((x) => {
+      const h = x.h;
+      let detail = h.type === 'time' ? hm(x.ms) + ' / ' + hm(h.mins * MIN) : h.type === 'count' ? (x.v || 0) + '/' + h.target : x.weekly ? x.weekCount + ' de ' + h.perWeek + ' na semana' : '';
+      if (x.failed) detail = 'falhei';
+      return { name: h.name, st: x.failed ? 'fail' : x.done ? 'ok' : 'no', detail };
+    }).map((r, i) => [r, i]).sort((a, b) => rank[a[0].st] - rank[b[0].st] || a[1] - b[1]).map((e) => e[0]);
+  }
+  // 24 horas: onde caiu cada sessão no relógio do dia
+  function clockStory(idx, k) {
+    const d0 = startMs(k), list = idx.byDay.get(k) || [];
+    const segs = list.map((s) => { const h = s.hid && hab(s.hid); return [minsOf(s.start - d0), Math.ceil((s.end - d0) / MIN), h && h.type === 'time' ? 1 : 0]; });
+    const n = list.length;
+    return { segs, now: k === idx.T ? minsOf(idx.t - d0) : null, line: dateLong(k) + (n ? ' · ' + n + (n === 1 ? ' sessão' : ' sessões') : '') };
+  }
+  // um dia de cada vez: o mês num calendário, com os dias que tiveram hábito feito
+  function monthStory(idx, k) {
+    const P = periodOf(k.slice(0, 7)), cells = [];
+    for (let i = 0; i < dow(P.start); i++) cells.push(null);
+    let n = 0;
+    for (let kk = P.start; kk <= P.end; kk = addDays(kk, 1)) {
+      let v = 2;
+      if (kk <= k && kk >= idx.first) { v = daySummary(idx, kk).done > 0 ? 1 : 0; if (v) n++; }
+      cells.push({ v, sel: kk === k });
+    }
+    return { name: MONF[P.M], n, cells };
   }
   // quanto de um hábito foi feito num dia, de 0 a 1 (tempo e quantidade contam pela metade do caminho)
   function habitFrac(x) {
@@ -1310,6 +1499,14 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
       if (out.length > lines) { const keep = out.slice(0, lines); keep[lines - 1] = fit(out.slice(lines - 1).join(' '), px, max); return keep; }
       return out;
     }
+    // diminui a fonte até o texto caber na largura
+    const fitPx = (s, px, max, ls) => { while (px > 5 && width(s, px, ls) > max) px -= 0.25; return px; };
+    // frase de fechamento com uma linha de números embaixo (o mesmo desenho do tem que querer)
+    const closing = (phrase, line) => ({ h: 43.8, draw: (y) => {
+      rect(pad, y, iw, 1, faint);
+      tx(phrase, pad, y + 11 + 9.6, fitPx(phrase, 16, iw, -0.01), { ls: -0.01 });
+      tx(line, pad, y + 11 + 19.2 + 4 + 4.8, Math.max(6.5, fitPx(line, 8, iw)), { alpha: 0.8, max: iw });
+    } });
 
     if (o.tpl === 'dia') {
       const items = [];
@@ -1400,7 +1597,7 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
         } },
         { h: lh, draw: (y) => shown.forEach((l, i) => tx(l[0], pad, y + i * 14.8 + 5.4, 9, { alpha: l[1], max: iw })) },
         { h: 12, draw: (y) => {
-          tx('todo dia conta. até o que faltou.', pad, y + 10, 8, { alpha: 0.8, base: 'alphabetic', max: iw - 28 });
+          tx('todo dia conta. até o que faltou.', pad, y + 10, fitPx('todo dia conta. até o que faltou.', 8, iw - 30), { alpha: 0.8, base: 'alphabetic', max: iw - 28 });
           tx('odia', w - pad, y + 10, 10, { align: 'right', base: 'alphabetic' });
         } }
       ]);
@@ -1429,6 +1626,155 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
           tx('tem que querer.', pad, y + 11 + 9.6, 16, { ls: -0.01 });
           tx(d.total + ' de foco · ' + d.habLine + ' hábitos ' + d.dayWord, pad, y + 11 + 19.2 + 4 + 4.8, 8, { alpha: 0.8, max: iw });
         } }
+      ]);
+    } else if (o.tpl === 'semana') {
+      // a semana: o único story com as cores que a pessoa escolheu, igual ao gráfico do ritmo
+      const W7 = d.wk, chartH = story ? 120 : 70;
+      const bpx = fitPx(W7.total, story ? 44 : 34, iw, -0.04);
+      const legPx = 7, legRows = [[]];
+      let lx = 0;
+      W7.legend.forEach(([name, col]) => {
+        const nm = fit(name, legPx, iw - 12), iwd = 9 + width(nm, legPx);
+        if (lx && lx + iwd > iw) { legRows.push([]); lx = 0; }
+        legRows[legRows.length - 1].push([nm, col, lx]);
+        lx += iwd + 10;
+      });
+      const blocks = [
+        { h: 12, draw: (y) => { tx('a semana', pad, y + 6, 11); tx(W7.label, w - pad, y + 6, 8, { align: 'right', alpha: 0.85, max: iw - 64 }); } },
+        { h: bpx * 0.9 + 6 + 9.6, draw: (y) => {
+          tx(W7.total, pad, y + bpx * 0.45, bpx, { ls: -0.04 });
+          tx(W7.line, pad, y + bpx * 0.9 + 6 + 4.8, 8, { alpha: 0.8, max: iw });
+        } },
+        { h: chartH + 16, draw: (y) => {
+          const gap = 6, cw = (iw - gap * 6) / 7, bottom = y + chartH, sc = chartH / W7.max;
+          rect(pad, bottom + 1, iw, 0.6, faint);
+          W7.days.forEach((dd, i) => {
+            const x = pad + i * (cw + gap);
+            let top = bottom;
+            dd.segs.forEach(([m, col]) => {
+              const hh = Math.max(1.8, m * sc);
+              ctx.fillStyle = col || faint;
+              ctx.beginPath();
+              if (ctx.roundRect) ctx.roundRect(x, top - hh, cw, Math.max(1, hh - 0.8), 1.6); else ctx.rect(x, top - hh, cw, Math.max(1, hh - 0.8));
+              ctx.fill();
+              top -= hh;
+            });
+            if (dd.plan) {
+              const py = bottom - dd.plan * sc;
+              ctx.save(); ctx.strokeStyle = ink; ctx.globalAlpha = 0.75; ctx.lineWidth = 0.8; ctx.setLineDash([1.6, 1.6]);
+              ctx.beginPath(); ctx.moveTo(x - 1, py); ctx.lineTo(x + cw + 1, py); ctx.stroke(); ctx.restore();
+            }
+            tx(dd.l + ' ' + dd.n, x + cw / 2, bottom + 10, 6.5, { align: 'center', alpha: dd.sel ? 1 : dd.fut ? 0.35 : 0.7 });
+          });
+        } }
+      ];
+      if (W7.legend.length) blocks.push({ h: legRows.length * 11 - 1, draw: (y) => legRows.forEach((row, r) => row.forEach(([nm, col, x0]) => {
+        circle(pad + x0 + 2.5, y + r * 11 + 5, 2.5, col || faint);
+        tx(nm, pad + x0 + 9, y + r * 11 + 5, legPx, { alpha: 0.85 });
+      })) });
+      blocks.push({ h: 12, draw: (y) => {
+        tx('toda semana conta.', pad, y + 10, 8, { alpha: 0.8, base: 'alphabetic', max: iw - 28 });
+        tx('odia', w - pad, y + 10, 10, { align: 'right', base: 'alphabetic' });
+      } });
+      between(blocks);
+    } else if (o.tpl === 'lista') {
+      // lista: os hábitos do dia como no hoje, com o círculo de cada um
+      const all = d.list, done = all.filter((r) => r.st === 'ok').length;
+      const big = String(done), lab = 'de ' + all.length + (all.length === 1 ? ' hábito' : ' hábitos');
+      const rowH = 15.4, mid = bigA * 0.9;
+      const maxR = Math.max(1, Math.floor((h - 2 * pad - 12 - mid - 43.8 - 36 + (rowH - 10)) / rowH));
+      const rows = all.length > maxR ? all.slice(0, maxR - 1).concat([{ name: '+ ' + (all.length - maxR + 1) + ' mais', st: 'more', detail: '' }]) : all;
+      const soft = light ? 'rgba(255,255,255,0.55)' : 'rgba(17,17,17,0.45)';
+      between([
+        { h: 12, draw: (y) => {
+          tx('odia', pad, y + 10, 10, { base: 'alphabetic' });
+          tx(d.dateLabel, w - pad, y + 10, 8, { align: 'right', base: 'alphabetic', alpha: 0.85, max: iw - 34 });
+        } },
+        { h: mid, draw: (y) => {
+          const bl = y + bigA * 0.78, bw = width(big, bigA, -0.05);
+          tx(big, pad, bl, bigA, { base: 'alphabetic', ls: -0.05 });
+          tx(lab, pad + bw + 8, bl, Math.max(7, fitPx(lab, 10, iw - bw - 8)), { base: 'alphabetic', alpha: 0.85, max: iw - bw - 8 });
+        } },
+        { h: rows.length ? rows.length * rowH - (rowH - 10) : 10, draw: (y) => {
+          if (!rows.length) { tx('nenhum hábito ' + d.dayWord + '.', pad, y + 5, 9, { alpha: 0.8 }); return; }
+          rows.forEach((r, i) => {
+            const cy = y + i * rowH + 5, cr = 4.6, x0 = pad + cr;
+            if (r.st === 'ok') {
+              circle(x0, cy, cr, ink);
+              // o visto sai vazado: aparece a foto de baixo
+              ctx.save(); ctx.globalCompositeOperation = 'destination-out'; ctx.strokeStyle = '#000000'; ctx.lineWidth = 1.2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+              ctx.beginPath(); ctx.moveTo(x0 - 2.1, cy + 0.1); ctx.lineTo(x0 - 0.6, cy + 1.6); ctx.lineTo(x0 + 2.2, cy - 1.5); ctx.stroke(); ctx.restore();
+            } else if (r.st === 'fail') {
+              circle(x0, cy, cr, null, faint, 0.9);
+              ctx.save(); ctx.strokeStyle = soft; ctx.lineWidth = 0.9; ctx.lineCap = 'round';
+              ctx.beginPath(); ctx.moveTo(x0 - 1.6, cy - 1.6); ctx.lineTo(x0 + 1.6, cy + 1.6); ctx.moveTo(x0 + 1.6, cy - 1.6); ctx.lineTo(x0 - 1.6, cy + 1.6); ctx.stroke(); ctx.restore();
+            } else if (r.st === 'no') circle(x0, cy, cr, null, soft, 0.9);
+            const dw = r.detail ? width(r.detail, 7) + 8 : 0, nx = r.st === 'more' ? pad : pad + 2 * cr + 6;
+            tx(r.name, nx, cy, 9, { alpha: r.st === 'ok' ? 1 : 0.6, max: w - pad - nx - dw });
+            if (r.detail) tx(r.detail, w - pad, cy, 7, { align: 'right', alpha: 0.7 });
+          });
+        } },
+        closing('feito é feito.', d.total + ' de foco ' + d.dayWord + (d.streak >= 2 ? ' · ' + d.streak + ' dias seguidos' : ''))
+      ]);
+    } else if (o.tpl === 'relogio') {
+      // 24 horas: o relógio do dia, com cada sessão no horário em que aconteceu
+      const C = d.clock, R = story ? 66 : 48, lw = story ? 5 : 4;
+      between([
+        { h: 13.2, draw: (y) => tx('o dia tem 24 horas.', cx, y + 6.6, 11, { align: 'center' }) },
+        { h: 2 * R + 24, draw: (y) => {
+          const ccy = y + 12 + R, ang = (m) => (m / 1440) * Math.PI * 2 - Math.PI / 2;
+          circle(cx, ccy, R, null, faint, 1);
+          // uma marca por hora; onde tem número (0h, 6h, 12h, 18h), fica só o número
+          for (let i = 0; i < 24; i++) {
+            if (i % 6 === 0) continue;
+            const a = ang(i * 60), r1 = R + 3.5, r2 = R + 5.5;
+            ctx.save(); ctx.strokeStyle = ink; ctx.globalAlpha = 0.35; ctx.lineWidth = 0.7;
+            ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * r1, ccy + Math.sin(a) * r1); ctx.lineTo(cx + Math.cos(a) * r2, ccy + Math.sin(a) * r2); ctx.stroke(); ctx.restore();
+          }
+          [[0, '0h'], [6, '6h'], [12, '12h'], [18, '18h']].forEach(([hh, l]) => {
+            const a = ang(hh * 60), rl = R + 13;
+            tx(l, cx + Math.cos(a) * rl, ccy + Math.sin(a) * rl, 6.5, { align: 'center', alpha: 0.7 });
+          });
+          C.segs.forEach(([a0, a1, isH]) => {
+            ctx.save(); ctx.strokeStyle = ink; ctx.globalAlpha = isH ? 1 : 0.45; ctx.lineWidth = lw; ctx.lineCap = 'butt';
+            ctx.beginPath(); ctx.arc(cx, ccy, R, ang(a0), ang(Math.max(a1, a0 + 4))); ctx.stroke(); ctx.restore();
+          });
+          if (C.now != null) { const a = ang(C.now); circle(cx + Math.cos(a) * R, ccy + Math.sin(a) * R, 2.2, ink); }
+          tx(d.total, cx, ccy - 3, fitPx(d.total, story ? 26 : 20, R * 1.5, -0.03), { align: 'center', ls: -0.03 });
+          tx('de foco', cx, ccy + (story ? 14 : 11), 7, { align: 'center', alpha: 0.8 });
+        } },
+        { h: 9.6, draw: (y) => tx(C.line, cx, y + 4.8, 8, { align: 'center', alpha: 0.85, max: iw }) },
+        { h: 12, draw: (y) => tx('odia', cx, y + 6, 10, { align: 'center' }) }
+      ]);
+    } else if (o.tpl === 'mes') {
+      // um dia de cada vez: o mês, com cada dia que teve hábito feito
+      const Mo = d.month, rowsN = Math.ceil(Mo.cells.length / 7);
+      const cr = story ? 6.4 : 4.8, rowH = story ? 17 : 12.4, big = String(Mo.n);
+      const soft = light ? 'rgba(255,255,255,0.45)' : 'rgba(17,17,17,0.35)';
+      between([
+        { h: 12, draw: (y) => {
+          tx('odia', pad, y + 10, 10, { base: 'alphabetic' });
+          tx(Mo.name, w - pad, y + 10, 8, { align: 'right', base: 'alphabetic', alpha: 0.85 });
+        } },
+        { h: bigA * 0.9, draw: (y) => {
+          const bl = y + bigA * 0.78, bw = width(big, bigA, -0.05);
+          tx(big, pad, bl, bigA, { base: 'alphabetic', ls: -0.05 });
+          const lab = Mo.n === 1 ? 'dia com hábito feito' : 'dias com hábito feito';
+          tx(lab, pad + bw + 8, bl, Math.max(7, fitPx(lab, 10, iw - bw - 8)), { base: 'alphabetic', alpha: 0.85, max: iw - bw - 8 });
+        } },
+        { h: 10 + rowsN * rowH, draw: (y) => {
+          const cw = iw / 7;
+          DS.forEach((l, i) => tx(l, pad + i * cw + cw / 2, y + 4, 6.5, { align: 'center', alpha: 0.6 }));
+          Mo.cells.forEach((c, i) => {
+            if (!c) return;
+            const x = pad + (i % 7) * cw + cw / 2, yy = y + 10 + Math.floor(i / 7) * rowH + rowH / 2;
+            if (c.v === 1) circle(x, yy, cr, ink);
+            else if (c.v === 0) circle(x, yy, cr, null, soft, 0.9);
+            else circle(x, yy, story ? 1.4 : 1.1, faint);
+            if (c.sel) circle(x, yy, cr + 2.2, null, ink, 0.8);
+          });
+        } },
+        closing('um dia de cada vez.', d.streak + (d.streak === 1 ? ' dia seguido' : ' dias seguidos') + ' · ' + d.total + ' de foco ' + d.dayWord)
       ]);
     } else {
       between([
@@ -1467,9 +1813,14 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
     });
   }
   function expDataFor(idx) {
-    const bom = ui.exp.tpl === 'bomdia';
-    const d = exportData(idx, bom ? idx.Y : addDays(idx.T, -ui.exp.back));
+    const tpl = ui.exp.tpl, bom = tpl === 'bomdia';
+    const k = bom ? idx.Y : addDays(idx.T, -ui.exp.back);
+    const d = exportData(idx, k);
     if (bom) d.morning = morningData(idx);
+    if (tpl === 'semana') d.wk = weekStory(idx, k);
+    if (tpl === 'lista') d.list = listStory(idx, k);
+    if (tpl === 'relogio') d.clock = clockStory(idx, k);
+    if (tpl === 'mes') d.month = monthStory(idx, k);
     return d;
   }
   function expFile(t) {
@@ -1672,14 +2023,27 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
           tx(b.l, x + cw / 2, y + 114, 10, { align: 'center', alpha: 0.6 });
         }) });
       } else if (sl.kind === 'heat') {
-        const cw = (iw - 52 * 1.2) / 53;
-        blocks.push({ h: 31.7, draw: (y) => sl.heat.forEach((v, i) => {
-          if (v < 0) return;
-          const c = Math.floor(i / 7), r = i % 7;
-          ctx.globalAlpha = A * easeO(at(c * 12, 500));
-          rr(pad + c * (cw + 1.2), y + r * 4.7, cw, 3.5, 1, lv[v]);
-          ctx.globalAlpha = 1;
-        }) });
+        const cols = Math.ceil(sl.heat.length / 7);
+        if (cols > 26) {
+          const cw = (iw - (cols - 1) * 1.2) / cols;
+          blocks.push({ h: 31.7, draw: (y) => sl.heat.forEach((v, i) => {
+            if (v < 0) return;
+            const c = Math.floor(i / 7), r = i % 7;
+            ctx.globalAlpha = A * easeO(at(c * 12, 500));
+            rr(pad + c * (cw + 1.2), y + r * 4.7, cw, 3.5, 1, lv[v]);
+            ctx.globalAlpha = 1;
+          }) });
+        } else {
+          // poucas semanas: quadrados maiores
+          const g = 4, s = Math.min(22, (iw - (cols - 1) * g) / cols);
+          blocks.push({ h: 7 * s + 6 * g, draw: (y) => sl.heat.forEach((v, i) => {
+            if (v < 0) return;
+            const c = Math.floor(i / 7), r = i % 7;
+            ctx.globalAlpha = A * easeO(at(c * 60 + r * 12, 500));
+            rr(pad + c * (s + g), y + r * (s + g), s, s, 3, lv[v]);
+            ctx.globalAlpha = 1;
+          }) });
+        }
       }
       blocks.push(foot);
     }
@@ -1817,6 +2181,8 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
         ui.retro = { key: r.param, i: 0, flip: false, fundo: ui.retro.fundo || 'preto', saved: '', n: 1 };
         retroSig = ''; retroLast = { slide: '', cv: null };
         if (!S.seen[r.param]) { S.seen[r.param] = 1; save(); }
+      } else if (r.route === 'ajustes') {
+        readVersion();
       } else if (r.route === 'exportar') {
         ui.exp.saved = '';
         ui.exp.back = r.query.has('d') ? clamp(toInt(r.query.get('d')), 0, 2) : fromBack;
@@ -2018,6 +2384,34 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
     // ajustes
     setIdle(v) { S.settings.idle = toInt(v); save(); },
     setTema(v) { if (['sistema', 'claro', 'escuro'].includes(v)) { S.settings.tema = v; applyTheme(); save(); } },
+    setTela() { S.settings.tela = !S.settings.tela; save(); },
+    askWipe() { ui.confirm = 'wipe'; },
+    wipe() {
+      // apaga o que o odia guardou neste aparelho (o app em si continua instalado)
+      try { Object.keys(localStorage).forEach((k) => { if (k === KEY || k.indexOf(KEY + ':') === 0) localStorage.removeItem(k); }); } catch (e) { /* ok */ }
+      S = defaults(); rev++;
+      ui.confirm = null; ui.idle = null; ui.back = 0; ui.weekOff = 0; ui.sel = null; ui.picked = []; ui.hold = null; ui.adj = null;
+      applyTheme();
+      toast('tudo apagado deste aparelho.', true);
+      go('#/hoje', true);
+    },
+    askInstall() { ui.confirm = 'install'; },
+    hideInstall(a, el, t) { S.hideInstall = t + 7 * 86400000; save(); },
+    bkHide(a, el, t) { S.bkSeen = keyAt(t).slice(0, 7); save(); },
+    installNow() {
+      const ev = installEvt;
+      if (!ev) return;
+      installEvt = null;
+      try { ev.prompt(); } catch (e) { /* ok */ }
+      Promise.resolve(ev.userChoice).catch(() => null).then(() => render());
+    },
+    copyLink() {
+      const url = location.href.split('#')[0];
+      const ok = () => { toast('link copiado. cola no navegador.', true); render(); };
+      const fail = () => { toast(url, true); render(); };
+      try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(url).then(ok, fail); return; } } catch (e) { /* ok */ }
+      fail();
+    },
     backupDown(a, el, t) {
       const data = JSON.stringify(Object.assign({}, S, { app: 'odia', exportedAt: new Date(t).toISOString() }));
       const blob = new Blob([data], { type: 'application/json' });
@@ -2082,7 +2476,7 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
       const forDark = t === 'sistema' ? /dark/.test(m.getAttribute('media') || '') : dark;
       m.setAttribute('content', forDark ? '#000000' : '#ffffff');
     });
-    try { localStorage.setItem(KEY + ':tema', t); } catch (e) { /* ok */ }
+    try { if (t === 'sistema') localStorage.removeItem(KEY + ':tema'); else localStorage.setItem(KEY + ':tema', t); } catch (e) { /* ok */ }
   }
   if (darkMq) { if (darkMq.addEventListener) darkMq.addEventListener('change', applyTheme); else if (darkMq.addListener) darkMq.addListener(applyTheme); }
   function unfailDay(h, k) {
@@ -2187,6 +2581,54 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
     }
     if (ui.route === 'exportar') drawPreview(idx);
     if (ui.route === 'retro') drawRetro(idx);
+    setTitle(t);
+    syncWake();
+  }
+
+  // título da aba: com um tempo rodando, mostra quanto falta (pomodoro) ou quanto já foi.
+  // ajuda quem usa no computador com outra aba na frente. não é notificação: só aparece se olhar.
+  let lastTitle = '';
+  function setTitle(t) {
+    const p = S.pomo, r = S.running;
+    let s = 'odia';
+    if (p.running && p.phase === 'focus') s = Math.max(1, Math.ceil((p.endsAt - t) / MIN)) + 'm · foco · odia';
+    else if (r) s = hm(t - r.start) + ' · ' + runName(r) + ' · odia';
+    else if (p.running) s = Math.max(1, Math.ceil((p.endsAt - t) / MIN)) + 'm · pausa · odia';
+    if (s !== lastTitle) { lastTitle = s; document.title = s; }
+  }
+
+  // tela acesa: na aba foco, com o tempo rodando, a tela não apaga (dá pra desligar em ajustes)
+  const canWake = !!(navigator.wakeLock && navigator.wakeLock.request);
+  let wakeLock = null, wakeAsk = false, wakeFail = 0;
+  const wantWake = () => canWake && S.settings.tela && document.visibilityState === 'visible' && ui.route === 'foco' && !!(S.running || S.pomo.running);
+  function syncWake() {
+    if (!canWake) return;
+    if (wantWake()) {
+      if (wakeLock || wakeAsk || now() - wakeFail < 30000) return;
+      wakeAsk = true;
+      navigator.wakeLock.request('screen').then((l) => {
+        wakeAsk = false;
+        if (!wantWake()) { l.release().catch(() => {}); return; }
+        wakeLock = l;
+        l.addEventListener('release', () => { if (wakeLock === l) wakeLock = null; });
+      }, () => { wakeAsk = false; wakeFail = now(); });
+    } else if (wakeLock) {
+      const l = wakeLock;
+      wakeLock = null;
+      l.release().catch(() => {});
+    }
+  }
+
+  // a versão que está rodando vem do nome do cache do service worker (odia-v6, odia-v7...)
+  let appVersion = '';
+  function readVersion() {
+    try {
+      if (!window.caches || !caches.keys) return;
+      caches.keys().then((ks) => {
+        const v = ks.map((k) => /^odia-v(\d+)$/.exec(k)).filter(Boolean).map((m) => +m[1]).sort((a, b) => b - a)[0];
+        if (v && appVersion !== 'v' + v) { appVersion = 'v' + v; if (ui.route === 'ajustes') render(); }
+      }, () => {});
+    } catch (e) { /* ok */ }
   }
 
   // ─────────────────────────── eventos
@@ -2235,12 +2677,21 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
     const el = e.target.closest('[data-change]');
     if (el) act(el.dataset.change, el.dataset.arg != null ? el.dataset.arg : el.value, el);
   });
+  // formulário nunca envia nada (sem onsubmit no html: a política de segurança bloqueia código inline)
+  root.addEventListener('submit', (e) => e.preventDefault());
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && ui.saveView) { closeSaveView(); render(); return; }
     if (e.key === 'Escape' && (ui.confirm || ui.focoSheet || ui.hold)) { ui.confirm = null; ui.focoSheet = false; ui.hold = null; ui.adj = null; render(); return; }
     if (ui.route === 'retro') {
       if (e.key === 'Escape') back();
       else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { act('retroGo', e.key === 'ArrowRight' ? '1' : '-1'); }
+    }
+    // no computador: espaço começa e pausa o foco (quando nada mais está com o foco do teclado)
+    if (ui.route === 'foco' && (e.key === ' ' || e.code === 'Space') && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !ui.confirm && !ui.focoSheet && !ui.idle && !ui.saveView) {
+      const ae = document.activeElement;
+      if (ae && ae !== document.body && ae.closest && ae.closest('input, textarea, select, button, a, [role="switch"], [tabindex]')) return;
+      e.preventDefault();
+      act(S.settings.foco === 'pomo' ? 'pomoMain' : 'cronoMain');
     }
   });
   root.addEventListener('keydown', (e) => {
@@ -2293,6 +2744,16 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
     const live = S.running || S.pomo.running;
     if (changed || keyAt(t) !== lastKey || (live && ['hoje', 'foco', 'ritmo', 'exportar'].includes(ui.route))) render();
   }, 500);
+  // o título também anda com a aba escondida (é quando ele serve)
+  setInterval(() => {
+    if (document.visibilityState !== 'hidden') return;
+    const t = now();
+    if (S.pomo.running && t >= S.pomo.endsAt) advancePomo(t);
+    setTitle(t);
+  }, 1000);
+  // android e computador: o navegador avisa quando dá pra instalar, e o primeiro uso ganha um botão
+  window.addEventListener('beforeinstallprompt', (e) => { installEvt = e; render(); });
+  window.addEventListener('appinstalled', () => { installEvt = null; render(); });
 
   // ─────────────────────────── início
 
@@ -2301,14 +2762,27 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
   applyTheme();
   checkIdle(now());
   onRoute();
-  if (S.habits.length) persist();
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  if (S.habits.length && !TEST) persist();
+  if (!TEST && 'serviceWorker' in navigator && location.protocol !== 'file:') {
     const hadController = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (!hadController) return;
       if (!interacted) location.reload(); else pendingReload = true;
     });
-    window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').then((r) => { swReg = r; }).catch(() => {}); });
+    window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').then((r) => { swReg = r; readVersion(); }).catch(() => {}); });
+  }
+
+  // só na página de testes: deixa as regras à mão, sem expor nada no app de verdade
+  if (TEST) {
+    window.__odia = {
+      get S() { return S; },
+      set(obj) { S = migrate(obj); rev++; ui.idle = null; render(); },
+      touch() { rev++; },
+      ui, MIN, rev: () => rev,
+      buildIndex, daySummary, habitDay, habitStreak, streakLen, dayMs, dayTotal, addSession, splitDays, migrate, defaults, cleanHabit,
+      retroSlides, retroStats, exportData, weekStory, listStory, clockStory, monthStory, checkIdle, needBackup, installKind,
+      keyAt, addDays, weekStart, dateOf, startMs, render, act
+    };
   }
 
 })();

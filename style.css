@@ -487,3 +487,16 @@ input[type="time"]::-webkit-date-and-time-value { text-align: left; }
 .focomode { margin-top: 8px; }
 button.runbanner { width: 100%; text-align: left; font: inherit; color: inherit; }
 .fields3.adj { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* instalar e backup: avisos curtos no topo do hoje */
+.notebar { margin-top: 16px; min-height: 44px; padding: 6px 4px 6px 16px; border-radius: 22px; background: var(--soft); display: flex; align-items: center; gap: 6px; font-size: 13px; line-height: 1.4; animation: odia-up 420ms var(--ease) both; }
+.notebar .t { flex: 1; min-width: 0; padding: 6px 0; }
+.notebar .go { flex: none; white-space: nowrap; min-height: 32px; padding: 0 12px; border-radius: 16px; background: var(--ink); color: var(--bg); font-size: 13px; }
+.notebar .x { flex: none; width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; color: var(--gray); }
+button.ilink { display: inline; padding: 8px 0; margin: -8px 0; font-size: inherit; line-height: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+button.ilink:active:not(:disabled) { transform: none; opacity: 0.6; }
+ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; font-size: 15px; line-height: 1.5; }
+
+/* ajustes: tela acesa, apagar tudo, código aberto */
+.srow .t { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; }
+.wipe { margin-top: 6px; min-height: 44px; font-size: 13px; color: var(--gray); text-decoration: underline; text-underline-offset: 3px; }
