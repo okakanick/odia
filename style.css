@@ -507,3 +507,6 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
 .sheet .cntf input { font-size: 36px; letter-spacing: -0.03em; }
 .sheet .cntq { margin-top: 12px; }
 .sheet .cnttot { margin-top: 26px; }
+/* packs do dia perfeito: só aparecem quando o dia fechou perfeito */
+.packhint { margin: 16px 0 8px; text-align: center; }
+.chip.pack { border-style: dashed; border-color: var(--ink); }

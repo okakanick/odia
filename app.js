@@ -26,6 +26,9 @@
   const IDEAS = ['beber água', 'ler', 'treinar', 'meditar', 'dormir cedo', 'estudar 1h por dia'];
   const TYPES = [['check', 'sim/não'], ['count', 'quantidade'], ['time', 'tempo']];
   const FREQS = [['daily', 'todo dia'], ['days', 'dias'], ['weekly', 'x/semana']];
+  // packs do dia perfeito (referência: sebastião pelotas gang). só aparecem quando o dia fechou perfeito
+  const PACKS = [['tlgd', 'TLGD'], ['fashion', 'mega fashion giga style']];
+  const isPack = (t) => t === 'tlgd' || t === 'fashion';
   const TPLS = [['dia', 'o dia'], ['semana', 'a semana'], ['bomdia', 'bom dia'], ['pomo', 'pomodoro'], ['lista', 'lista'], ['relogio', '24 horas'], ['mais', '+1 −1'], ['querer', 'tem que querer'], ['mes', 'um dia de cada vez'], ['noite', 'tem dia que parece noite']];
 
   // ─────────────────────────── utilidades
@@ -1448,6 +1451,13 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
     const due = sum.shown.filter((x) => !x.weekly);
     return { due: due.length, frac: due.reduce((a, x) => a + habitFrac(x), 0) };
   }
+  // dia perfeito: todo hábito que valia no dia feito, nenhum falhei e tempo focado no dia
+  function perfectDay(idx, k) {
+    const sum = daySummary(idx, k);
+    const due = sum.shown.filter((x) => !x.weekly);
+    if (!due.length || dayTotal(idx, k) <= 0) return false;
+    return due.every((x) => x.done) && !sum.shown.some((x) => x.failed);
+  }
   // review de ontem, pro bom dia
   function morningData(idx) {
     const k = idx.Y, sum = daySummary(idx, k), pl = dayPlan(idx, k);
@@ -1460,19 +1470,187 @@ ${list.length ? `<ul class="list" style="margin-top:24px">${items}</ul>` : '<p c
     };
   }
   function vExportar(idx) {
-    const e = ui.exp, night = e.tpl === 'noite', white = night || e.white;
+    const e = ui.exp;
+    const perf = perfectDay(idx, addDays(idx.T, -e.back));
+    if (isPack(e.tpl) && !perf) e.tpl = 'dia';
+    const pack = isPack(e.tpl), night = e.tpl === 'noite', own = night || pack, white = own || e.white;
     const story = e.fmt === 'story', bom = e.tpl === 'bomdia';
-    const tplName = TPLS.find((x) => x[0] === e.tpl)[1];
+    const tplName = PACKS.concat(TPLS).find((x) => x[0] === e.tpl)[1];
     const b = bom ? 0 : e.back;
     return `<main class="scr modal" data-k="exportar">${closeHead('exportar o dia')}
 <div class="weeknav" style="margin-top:12px"><button type="button" class="ib ib-l" data-act="expDay" data-arg="1" aria-label="dia anterior"${bom || b >= 2 ? ' disabled' : ''}>${I.left(18)}</button><span class="f15">${bom ? 'review de ontem' : WORD[b]}</span><button type="button" class="ib ib-r" data-act="expDay" data-arg="-1" aria-label="próximo dia"${bom || !b ? ' disabled' : ''}>${I.right(18)}</button></div>
-<div class="prevwrap"><div class="prev ${night ? '' : white ? 'dk' : 'lt'}" role="img" aria-label="prévia: ${esc(tplName)}"><canvas id="prevcv" width="428" height="${story ? 761 : 535}" style="height:${story ? 380 : 268}px"></canvas></div></div>
-<div class="scrollx" role="group" aria-label="modelo" style="margin-top:16px">${TPLS.map(([v, l]) => chip(e.tpl === v, l, 'expTpl', v)).join('')}</div>
+<div class="prevwrap"><div class="prev ${own ? '' : white ? 'dk' : 'lt'}" role="img" aria-label="prévia: ${esc(tplName)}"><canvas id="prevcv" width="428" height="${story ? 761 : 535}" style="height:${story ? 380 : 268}px"></canvas></div></div>
+${perf && !bom ? '<p class="hint packhint">dia perfeito. dois packs liberados.</p>' : ''}<div class="scrollx" role="group" aria-label="modelo" style="margin-top:${perf && !bom ? 0 : 16}px">${(perf && !bom ? PACKS : []).map(([v, l]) => chip(e.tpl === v, l, 'expTpl', v, 'pack')).join('')}${TPLS.map(([v, l]) => chip(e.tpl === v, l, 'expTpl', v)).join('')}</div>
 <div class="grid2 expopts">${segGroup('c2 sm', [['story', '9:16'], ['post', '4:5']], e.fmt, 'expFmt', ' role="group" aria-label="formato"')}
-${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled' : ''], ['b', 'preto', night ? ' disabled' : '']], white ? 'w' : 'b', 'expColor', ' role="group" aria-label="cor do texto"')}</div>
+${segGroup('c2 sm' + (own ? ' dim' : ''), [['w', 'branco', own ? ' disabled' : ''], ['b', 'preto', own ? ' disabled' : '']], white ? 'w' : 'b', 'expColor', ' role="group" aria-label="cor do texto"')}</div>
 <div class="foot">${canShareFiles
     ? `<div class="grid2"><button type="button" class="btn" data-act="expSave">${e.saved || 'salvar'}</button><button type="button" class="btn line" data-act="expShare">compartilhar</button></div>`
     : `<button type="button" class="btn" data-act="expSave">${e.saved || 'salvar imagem'}</button>`}</div></main>`;
+  }
+
+  // ─────────────────────────── packs do dia perfeito
+  // TLGD e mega fashion giga style: cores fortes, cromado, brilho e glitch, no clima do sebastião pelotas gang.
+  // os dois têm fundo próprio e não seguem a cor do texto. tudo sorteado a partir da data, então o mesmo dia sai igual.
+  function drawPack(ctx, cv, d, o, g) {
+    const { w, h, k, pad, iw, cx, fnt, width, fitPx, story } = g;
+    let seed = 0;
+    for (const ch of d.dateLabel + o.tpl) seed = (seed * 31 + ch.charCodeAt(0)) | 0;
+    const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const setLS = (v) => { if ('letterSpacing' in ctx) ctx.letterSpacing = v + 'px'; };
+    // brilho de quatro pontas
+    function star(x, y, r, c, rot) {
+      ctx.save(); ctx.translate(x, y); ctx.rotate(rot || 0); ctx.beginPath();
+      for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4, rr = i % 2 ? r * 0.22 : r; ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+      ctx.closePath(); ctx.fillStyle = c; ctx.fill(); ctx.restore();
+    }
+    // explosão de pontas (selo)
+    function burst(x, y, r, n, c, rot) {
+      ctx.save(); ctx.translate(x, y); ctx.rotate(rot || 0); ctx.beginPath();
+      for (let i = 0; i < n * 2; i++) { const a = (i * Math.PI) / n, rr = i % 2 ? r * 0.78 : r; ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+      ctx.closePath(); ctx.fillStyle = c; ctx.fill(); ctx.lineWidth = 1.2; ctx.strokeStyle = '#000'; ctx.stroke(); ctx.restore();
+    }
+    // etiqueta: caixa colorida com texto, meio torta
+    function tag(s, x, y, px, bg, fg, rot, align) {
+      ctx.font = fnt(px); setLS(0);
+      const tw = ctx.measureText(s).width, ph = px * 0.55, bw = tw + ph * 2, bh = px * 1.7;
+      ctx.save(); ctx.translate(x, y); ctx.rotate(rot || 0);
+      const x0 = align === 'right' ? -bw : align === 'center' ? -bw / 2 : 0;
+      ctx.fillStyle = '#000'; ctx.fillRect(x0 + 1.4, -bh / 2 + 1.4, bw, bh);
+      ctx.fillStyle = bg; ctx.fillRect(x0, -bh / 2, bw, bh);
+      ctx.fillStyle = fg; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(s, x0 + ph, px * 0.04);
+      ctx.restore();
+      return bw;
+    }
+    // texto cromado: esticado (sx, sy), com sombras coloridas deslocadas e contorno
+    function chrome(s, x, y, px, sx, sy, op) {
+      op = op || {};
+      ctx.save(); ctx.translate(x, y); ctx.scale(sx, sy);
+      if (op.skew) ctx.transform(1, 0, op.skew, 1, 0, 0);
+      ctx.font = fnt(px); setLS(op.ls ? op.ls * px : 0);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      (op.ghosts || []).forEach(([dx, dy, c]) => { ctx.fillStyle = c; ctx.fillText(s, dx / sx, dy / sy); });
+      const gr = ctx.createLinearGradient(0, -px * 0.42, 0, px * 0.42);
+      (op.stops || [[0, '#ffffff'], [0.42, '#c9c9d6'], [0.5, '#3b3b4a'], [0.56, '#f1f1fb'], [0.8, '#9a9aae'], [1, '#ffffff']]).forEach(([t, c]) => gr.addColorStop(t, c));
+      if (op.stroke) { ctx.lineJoin = 'round'; ctx.lineWidth = op.stroke / Math.min(sx, sy); ctx.strokeStyle = op.strokeColor || '#000'; ctx.strokeText(s, 0, 0); }
+      ctx.fillStyle = op.flat || gr; ctx.fillText(s, 0, 0);
+      setLS(0); ctx.restore();
+    }
+    // glitch: corta faixas horizontais da área e empurra pro lado
+    function glitch(y0, y1, n, amp) {
+      const tmp = document.createElement('canvas'); tmp.width = cv.width; tmp.height = cv.height;
+      tmp.getContext('2d').drawImage(cv, 0, 0);
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+      for (let i = 0; i < n; i++) {
+        const sh = (2 + rnd() * 7) * k, sy = (y0 + rnd() * (y1 - y0)) * k, dx = (rnd() < 0.5 ? -1 : 1) * (2 + rnd() * amp) * k;
+        ctx.drawImage(tmp, 0, sy, cv.width, sh, dx, sy, cv.width, sh);
+      }
+      ctx.restore();
+    }
+    const tot = d.total, habs = d.habLine + ' hábitos', seq = d.streak + (d.streak === 1 ? ' dia seguido' : ' dias seguidos');
+
+    if (o.tpl === 'tlgd') {
+      // fundo preto com brilho magenta e ciano nos cantos e uma grade de pontinhos
+      ctx.fillStyle = '#050507'; ctx.fillRect(0, 0, w, h);
+      [[w * 0.95, h * 0.1, '255,43,214'], [w * 0.05, h * 0.9, '0,229,255']].forEach(([x, y, c]) => {
+        const rg = ctx.createRadialGradient(x, y, 0, x, y, w * 0.95);
+        rg.addColorStop(0, 'rgba(' + c + ',0.55)'); rg.addColorStop(1, 'rgba(' + c + ',0)');
+        ctx.fillStyle = rg; ctx.fillRect(0, 0, w, h);
+      });
+      ctx.fillStyle = 'rgba(255,255,255,0.09)';
+      for (let yy = 6; yy < h; yy += 7) for (let xx = 6 + ((yy / 7) % 2) * 3.5; xx < w; xx += 7) ctx.fillRect(xx, yy, 0.6, 0.6);
+      // topo: data e a etiqueta do dia perfeito
+      ctx.font = fnt(7.5); ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; setLS(0);
+      ctx.fillText(d.dateLabel, pad, pad + 4);
+      tag('dia perfeito', w - pad, pad + 4, 8.5, '#c6ff00', '#000', 0.05, 'right');
+      // TLGD gigante, esticado na altura
+      const midY = h * (story ? 0.44 : 0.43);
+      ctx.font = fnt(60); setLS(-0.02 * 60);
+      const nat = ctx.measureText('TLGD').width; setLS(0);
+      const sx = (iw + 6) / nat, sy = story ? 3.1 : 1.85;
+      chrome('TLGD', cx, midY, 60, sx, sy, { ls: -0.02, stroke: 1.6, ghosts: [[-3.2, 0, '#ff2bd6'], [3.2, 1.5, '#00e5ff'], [0, 4.5, 'rgba(198,255,0,0.55)']] });
+      const half = 60 * 0.36 * sy;
+      glitch(midY - half, midY + half, story ? 7 : 5, 7);
+      // brilhos espalhados em volta da sigla
+      for (let i = 0; i < (story ? 9 : 6); i++) {
+        const x = pad + rnd() * iw, y = midY + (rnd() - 0.5) * half * 2.6, r = 3 + rnd() * 7;
+        star(x, y, r, ['#ffffff', '#c6ff00', '#ff2bd6', '#00e5ff'][i % 4], rnd() * 0.6);
+      }
+      star(pad + 6, midY - half - 6, 9, '#ffffff', 0.2);
+      // embaixo: os números do dia em etiquetas
+      const by = h - pad - (story ? 74 : 52);
+      tag(tot + ' de foco', pad, by, story ? 11 : 9, '#ff2bd6', '#fff', -0.05);
+      tag(habs, pad + (story ? 22 : 30), by + (story ? 24 : 18), story ? 11 : 9, '#00e5ff', '#000', 0.04);
+      tag(seq, pad + 6, by + (story ? 48 : 36), story ? 11 : 9, '#ffffff', '#000', -0.025);
+      ctx.font = fnt(10); ctx.fillStyle = '#fff'; ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic';
+      ctx.fillText('odia', w - pad, h - pad);
+      ctx.font = fnt(6.5); ctx.globalAlpha = 0.7; ctx.fillText('tá ligado.', w - pad, h - pad - 13); ctx.globalAlpha = 1;
+      return;
+    }
+
+    // mega fashion giga style: rosa choque, faixas quadriculadas, letreiro empilhado e selo de 100%
+    const bg = ctx.createLinearGradient(0, 0, w * 0.4, h);
+    bg.addColorStop(0, '#ff2ea6'); bg.addColorStop(0.55, '#b02cff'); bg.addColorStop(1, '#2a0cff');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+    // raios saindo do meio
+    ctx.save(); ctx.translate(cx, h * 0.42); ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    for (let i = 0; i < 18; i++) { ctx.rotate(Math.PI / 9); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-14, -h); ctx.lineTo(14, -h); ctx.closePath(); ctx.fill(); }
+    ctx.restore();
+    // faixa quadriculada inclinada
+    function checker(y, rot) {
+      ctx.save(); ctx.translate(cx, y); ctx.rotate(rot);
+      const sq = 5, n = Math.ceil((w * 1.4) / sq);
+      for (let r = 0; r < 2; r++) for (let i = 0; i < n; i++) { ctx.fillStyle = (i + r) % 2 ? '#000' : '#fff'; ctx.fillRect(-w * 0.7 + i * sq, -sq + r * sq, sq, sq); }
+      ctx.restore();
+    }
+    const top = story ? 44 : 30;
+    checker(top - 14, -0.06);
+    // de baixo pra cima: rodapé, look do dia, e o letreiro ocupa o que sobra
+    const look = d.plus.slice(0, story ? 5 : 2), more = d.plus.length - look.length;
+    const rowH = story ? 15.5 : 12.5, nRows = look.length + (more > 0 ? 1 : 0);
+    const footY = h - pad, lastRow = footY - 34;
+    const ly = lastRow - (nRows - 1) * rowH - 15;
+    const lines = [
+      ['MEGA', 1.0, { stroke: 2.2, ghosts: [[3, 3, '#000']] }],
+      ['fashion', 0.58, { flat: '#c6ff00', stroke: 1.6, skew: -0.28, ghosts: [[2.5, 2.5, '#000']] }],
+      ['GIGA', 1.0, { stroke: 2.2, ghosts: [[3, 3, '#000']], stops: [[0, '#fff7a8'], [0.45, '#ffd400'], [0.5, '#a86b00'], [0.56, '#fff3a0'], [1, '#ffcc00']] }],
+      ['style', 0.58, { flat: '#00f0ff', stroke: 1.6, skew: -0.28, ghosts: [[2.5, 2.5, '#000']] }]
+    ].map(([s, f, op]) => { ctx.font = fnt(40); setLS(-1.2); const sx = ((iw - 6) * f) / ctx.measureText(s).width; setLS(0); return { s, f, op, sx, lh: 40 * 0.78 * sx }; });
+    const gap = story ? 3 : 1, natH = lines.reduce((a, l) => a + l.lh, 0) + gap * 3;
+    const stretch = Math.min(story ? 1.6 : 1.1, (ly - 14 - (top + 6)) / natH);
+    let y = top + 6;
+    lines.forEach((l, i) => {
+      const lh = l.lh * stretch;
+      const x = i % 2 ? (i === 1 ? pad + (iw * l.f) / 2 + 4 : w - pad - (iw * l.f) / 2 - 4) : cx;
+      l.y = y;
+      chrome(l.s, x, y + lh / 2, 40, l.sx, l.sx * stretch, Object.assign({ ls: -0.03 }, l.op));
+      y += lh + gap;
+    });
+    const textEnd = y;
+    // selo: o dia fechou 100%, entre o fashion e o GIGA
+    const br = story ? 28 : 19, bx = w - pad - br + 4, byy = lines[2].y + 2;
+    burst(bx, byy, br, 14, '#ffe600', 0.2);
+    ctx.save(); ctx.translate(bx, byy); ctx.rotate(-0.18); ctx.fillStyle = '#000'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = fnt(br * 0.56); setLS(-0.04 * br * 0.56); ctx.fillText('100%', 0, -br * 0.1); setLS(0);
+    ctx.font = fnt(br * 0.26); ctx.fillText('do dia', 0, br * 0.34); ctx.restore();
+    for (let i = 0; i < 7; i++) star(pad + rnd() * iw, top + rnd() * (textEnd - top), 2.5 + rnd() * 5, i % 2 ? '#fff' : '#ffe600', rnd());
+    // look do dia: os hábitos feitos
+    tag('look do dia', pad, ly, 7.5, '#000', '#fff', -0.04);
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
+    look.forEach((n, i) => {
+      const yy = ly + 15 + i * rowH;
+      star(pad + 4, yy, 4, '#ffe600', 0);
+      ctx.font = fnt(story ? 8.5 : 7.5); setLS(0); ctx.fillStyle = '#fff';
+      let t = n; while (t.length > 1 && ctx.measureText(t + '…').width > iw - 16) t = t.slice(0, -1);
+      ctx.fillText(t === n ? t : t + '…', pad + 12, yy);
+    });
+    if (more > 0) { ctx.font = fnt(7); ctx.globalAlpha = 0.8; ctx.fillStyle = '#fff'; ctx.fillText('+ ' + more + (more === 1 ? ' hábito' : ' hábitos') + ' no look', pad + 12, ly + 15 + look.length * rowH); ctx.globalAlpha = 1; }
+    // rodapé: números, faixa quadriculada, data e marca
+    const foot = tot + ' de foco · ' + habs + ' · ' + seq;
+    ctx.font = fnt(fitPx(foot, 7.5, iw)); ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.fillText(foot, pad, footY - 23);
+    checker(footY - 13.5, 0.03);
+    ctx.font = fnt(9); ctx.textAlign = 'right'; ctx.fillText('odia', w - pad, footY + 3);
+    ctx.font = fnt(6.5); ctx.textAlign = 'left'; ctx.fillText(d.dateLabel, pad, footY + 3);
   }
 
   // desenho do png (mesmo código pra prévia e pro arquivo final)
@@ -1807,6 +1985,8 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
         } },
         closing('um dia de cada vez.', d.streak + (d.streak === 1 ? ' dia seguido' : ' dias seguidos') + ' · ' + d.total + ' de foco ' + d.dayWord)
       ]);
+    } else if (isPack(o.tpl)) {
+      drawPack(ctx, cv, d, o, { w, h, k, pad, iw, cx, fnt, width, fitPx, story });
     } else {
       between([
         { h: 12, draw: (y) => tx('odia', pad, y + 6, 10) },
@@ -2498,7 +2678,7 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
     expDay(d) { ui.exp.back = clamp(ui.exp.back + toInt(d), 0, 2); ui.exp.saved = ''; },
     expTpl(v) { ui.exp.tpl = v; ui.exp.saved = ''; },
     expFmt(v) { ui.exp.fmt = v; ui.exp.saved = ''; },
-    expColor(v) { if (ui.exp.tpl !== 'noite') ui.exp.white = v === 'w'; ui.exp.saved = ''; },
+    expColor(v) { if (ui.exp.tpl !== 'noite' && !isPack(ui.exp.tpl)) ui.exp.white = v === 'w'; ui.exp.saved = ''; },
     expSave(a, el, t) {
       expFile(t).then((f) => saveImages([f.blob], [f.name])).then((r) => {
         if (r === 'downloaded') { ui.exp.saved = canShareFiles ? 'salva' : 'imagem salva'; render(); }
@@ -2825,7 +3005,7 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
       touch() { rev++; },
       ui, MIN, rev: () => rev,
       buildIndex, daySummary, habitDay, habitStreak, streakLen, dayMs, dayTotal, addSession, splitDays, migrate, defaults, cleanHabit,
-      retroSlides, retroStats, exportData, weekStory, listStory, clockStory, monthStory, checkIdle, needBackup, installKind,
+      retroSlides, retroStats, exportData, perfectDay, weekStory, listStory, clockStory, monthStory, checkIdle, needBackup, installKind,
       keyAt, addDays, weekStart, dateOf, startMs, render, act
     };
   }
