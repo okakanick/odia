@@ -256,6 +256,59 @@
     eq(m.n, 1, 'dias com hábito feito');
   });
 
+  // ─────────────────────────── quantidade: a meta é o norte, dá pra passar dela
+
+  test('quantidade: tocar abre o menu e não soma sozinho', () => {
+    load({ habits: [H('p', { type: 'count', target: 50 })] }, at(2026, 12, 7, 12));
+    O.act('tap', 'p');
+    ok(O.ui.cnt && O.ui.cnt.id === 'p', 'menu aberto');
+    eq(O.S.marks, {}, 'nada marcado');
+  });
+
+  test('quantidade: soma de 20 em 20, passa da meta e continua contando', () => {
+    load({ habits: [H('p', { type: 'count', target: 50 })] }, at(2026, 12, 7, 12));
+    const h = O.S.habits[0], k = '2026-12-07';
+    O.act('tap', 'p'); O.ui.cnt.add = 20; O.act('cntAddDo', 'p');
+    eq(O.S.marks[k].p, 20, 'primeira soma'); eq(O.ui.cnt, null, 'menu fecha');
+    O.act('tap', 'p'); O.ui.cnt.add = 30; O.act('cntAddDo', 'p');
+    eq(O.S.marks[k].p, 50, 'bateu a meta');
+    ok(O.habitDay(O.buildIndex(window.__now), h, k).done, 'feito na meta');
+    O.act('tap', 'p'); O.act('cntQuick', '1'); O.act('cntQuick', '10');
+    eq(O.S.marks[k].p, 61, 'passou da meta');
+    ok(O.habitDay(O.buildIndex(window.__now), h, k).done, 'segue feito acima da meta');
+    eq(O.ui.cnt.total, 61, 'total do menu acompanha');
+  });
+
+  test('quantidade: ajustar o total pra cima, pra baixo e zerar', () => {
+    load({ habits: [H('p', { type: 'count', target: 50 })], marks: { '2026-12-07': { p: 12 } } }, at(2026, 12, 7, 12));
+    O.act('tap', 'p'); O.ui.cnt.total = 80; O.act('cntSave', 'p');
+    eq(O.S.marks['2026-12-07'].p, 80, 'pra cima');
+    O.act('tap', 'p'); O.ui.cnt.total = 7; O.act('cntSave', 'p');
+    eq(O.S.marks['2026-12-07'].p, 7, 'pra baixo');
+    ok(!O.habitDay(O.buildIndex(window.__now), O.S.habits[0], '2026-12-07').done, 'abaixo da meta não é feito');
+    O.act('tap', 'p'); O.ui.cnt.total = 0; O.act('cntSave', 'p');
+    eq(O.S.marks, {}, 'zero apaga a marca');
+  });
+
+  test('quantidade: dia passado soma no dia certo e falhei ainda desfaz no toque', () => {
+    load({ habits: [H('p', { type: 'count', target: 5 })] }, at(2026, 12, 7, 12));
+    O.ui.back = 1;
+    O.act('tap', 'p'); O.act('cntQuick', '5');
+    eq(O.S.marks, { '2026-12-06': { p: 5 } }, 'ontem');
+    O.ui.back = 0; O.ui.cnt = null;
+    O.S.fails['2026-12-07'] = { p: 1 }; O.touch();
+    O.act('tap', 'p');
+    eq(O.ui.cnt, null, 'falhei desfaz em vez de abrir o menu');
+    eq(O.S.fails, {}, 'falhei desfeito');
+  });
+
+  test('quantidade: meta vai até 9999 e valores antigos continuam valendo', () => {
+    eq(O.cleanHabit({ id: 'a', type: 'count', target: 500 }).target, 500, '500');
+    eq(O.cleanHabit({ id: 'a', type: 'count', target: 99999 }).target, 9999, 'teto');
+    eq(O.cleanHabit({ id: 'a', type: 'count', target: 3 }).target, 3, 'antigo');
+    eq(O.cleanHabit({ id: 'a', type: 'count', target: 0 }).target, 1, 'mínimo');
+  });
+
   // ─────────────────────────── segurança dos dados
 
   test('apagar tudo zera o odia e não encosta em mais nada', () => {
