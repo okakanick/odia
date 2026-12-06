@@ -319,6 +319,18 @@
     eq(sl.rows.map((r) => [r.name, r.val]), [['páginas', tot.toLocaleString('pt-BR')], ['meditar', '15 de 30 dias']], 'linhas');
   });
 
+  test('dia perfeito: tudo feito, nada falhado e tempo focado libera os packs', () => {
+    const habits = [H('t', { type: 'time', mins: 60 }), H('c'), H('w', { freq: 'weekly', perWeek: 3 })];
+    let idx = load({ habits, marks: { '2026-12-07': { c: 1 } }, sessions: [S1('t', at(2026, 12, 7, 9), at(2026, 12, 7, 10))] }, at(2026, 12, 7, 20));
+    ok(O.perfectDay(idx, '2026-12-07'), 'tudo feito (o de x por semana não precisa)');
+    idx = load({ habits, marks: { '2026-12-07': { c: 1 } }, sessions: [S1('t', at(2026, 12, 7, 9), at(2026, 12, 7, 9, 40))] }, at(2026, 12, 7, 20));
+    ok(!O.perfectDay(idx, '2026-12-07'), 'tempo abaixo da meta');
+    idx = load({ habits: [H('c')], marks: { '2026-12-07': { c: 1 } } }, at(2026, 12, 7, 20));
+    ok(!O.perfectDay(idx, '2026-12-07'), 'sem nenhum tempo focado');
+    idx = load({ habits, marks: { '2026-12-07': { c: 1 } }, fails: { '2026-12-07': { w: 1 } }, sessions: [S1('t', at(2026, 12, 7, 9), at(2026, 12, 7, 10))] }, at(2026, 12, 7, 20));
+    ok(!O.perfectDay(idx, '2026-12-07'), 'com um falhei');
+  });
+
   // ─────────────────────────── segurança dos dados
 
   test('apagar tudo zera o odia e não encosta em mais nada', () => {
