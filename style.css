@@ -200,7 +200,6 @@ input[type="time"]::-webkit-date-and-time-value { text-align: left; }
 .bar span { display: block; height: 100%; background: var(--ink); transform-origin: left; animation: odia-fillx 700ms var(--ease) both; transition: width 600ms var(--ease); }
 .hi { min-height: 68px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 4px; }
 .hi .nm { min-height: 68px; padding: 12px 0; }
-.dec { flex: none; width: 44px; height: 44px; font-size: 20px; color: var(--gray); }
 .circ { flex: none; width: 44px; height: 44px; border-radius: 50%; border: 1.5px solid var(--mid); background: transparent; display: flex; align-items: center; justify-content: center; font-size: 14px; letter-spacing: -0.02em; color: var(--ink); }
 .circ.on { border-color: var(--ink); background: var(--ink); }
 .circ.fail { border-color: var(--chip); color: var(--gray); }
@@ -330,6 +329,7 @@ input[type="time"]::-webkit-date-and-time-value { text-align: left; }
 .lg13 { font-size: 13px; color: var(--gray); margin-bottom: 10px; display: block; }
 .cnt { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .cnt .l { display: flex; flex-direction: column; gap: 4px; }
+.cnt .l input { width: 132px; font-size: 32px; letter-spacing: -0.03em; padding: 0 0 6px; }
 .hmrow { display: flex; align-items: baseline; gap: 12px; }
 .hmrow label { display: flex; align-items: baseline; gap: 6px; font-size: 15px; color: var(--gray); }
 .hmrow input { width: 64px; font-size: 36px; letter-spacing: -0.03em; padding: 0 0 6px; text-align: center; }
@@ -452,6 +452,7 @@ input[type="time"]::-webkit-date-and-time-value { text-align: left; }
 .in { animation: odia-up 320ms var(--ease) both; }
 .fade { animation: odia-fade 300ms ease both; }
 .pop { animation: odia-pop 280ms var(--ease) both; }
+.bump.sm { font-size: 11px; letter-spacing: -0.03em; }
 .bump { display: inline-block; animation: odia-bump 240ms var(--ease) both; }
 .scr { animation: odia-fade 260ms ease both; }
 .scr.modal > .form, .scr.modal > .durhead { animation: odia-up 420ms var(--ease) both; }
@@ -500,3 +501,9 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
 /* ajustes: tela acesa, apagar tudo, código aberto */
 .srow .t { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; }
 .wipe { margin-top: 6px; min-height: 44px; font-size: 13px; color: var(--gray); text-decoration: underline; text-underline-offset: 3px; }
+
+/* menu de quantidade */
+.sheet .cntf { margin-top: 16px; }
+.sheet .cntf input { font-size: 36px; letter-spacing: -0.03em; }
+.sheet .cntq { margin-top: 12px; }
+.sheet .cnttot { margin-top: 26px; }

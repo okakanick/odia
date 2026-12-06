@@ -116,7 +116,7 @@
       id: String(h.id),
       name: String(h.name || '').slice(0, 80) || 'hábito',
       type,
-      target: clamp(toInt(h.target) || 1, 1, 99),
+      target: clamp(toInt(h.target) || 1, 1, 9999),
       mins: clamp(toInt(h.mins) || 60, 1, 23 * 60 + 59),
       freq,
       days: Array.isArray(h.days) ? [...new Set(h.days.map(toInt).filter((d) => d >= 0 && d <= 6))].sort() : [],
@@ -510,7 +510,7 @@
     route: 'hoje', param: '', query: new URLSearchParams(), back: 0, enter: 'odia-up', grow: 'odia-grow', sessEnter: 'odia-up', lastProg: null,
     picked: [], focoSheet: false, weekOff: 0, sel: null, colorEdit: null, hexDraft: '',
     form: null, formFor: '', confirm: null, idle: null, toast: '', toastLow: false,
-    retro: { key: '', i: 0, flip: false, fundo: 'preto', saved: '' }, saveView: null, hold: null, adj: null,
+    retro: { key: '', i: 0, flip: false, fundo: 'preto', saved: '' }, saveView: null, hold: null, adj: null, cnt: null,
     exp: { tpl: 'dia', fmt: 'story', white: true, back: 0, saved: '' }
   };
   let toastTimer = 0;
@@ -856,7 +856,8 @@ ${inst}
   }
   function habSub(idx, x, k) {
     const h = x.h;
-    const pre = h.type === 'count' ? (h.target === 1 ? '1 vez por dia' : h.target + ' vezes por dia') : '';
+    const over = h.type === 'count' ? (x.v || 0) - h.target : 0;
+    const pre = h.type === 'count' ? (over > 0 ? 'meta ' + h.target + ' · passou ' + over : 'meta ' + h.target + ' por dia') : '';
     if (x.failed && h.freq !== 'daily') return (pre ? pre + ' · ' : '') + (h.freq === 'weekly' ? h.perWeek + 'x por semana' : daysList(h.days)) + ' · falhei';
     if (h.freq === 'weekly') return (pre ? pre + ' · ' : '') + h.perWeek + 'x por semana · ' + x.weekCount + ' de ' + h.perWeek + ' na semana';
     if (h.freq === 'days') return (pre ? pre + ' · ' : '') + daysList(h.days);
@@ -866,9 +867,20 @@ ${inst}
   }
   function habItem(idx, x, k, i) {
     const h = x.h, v = x.v || 0, isC = h.type === 'count';
-    const label = x.failed ? 'desfazer falhei em ' + h.name : isC ? 'somar 1 em ' + h.name + ', ' + v + ' de ' + h.target : (x.done ? 'desmarcar ' : 'marcar ') + h.name;
-    const inner = x.failed ? I.x : x.done ? I.check : (isC ? `<span class="bump" style="animation-name:${v % 2 ? 'odia-bump' : 'odia-bump2'}">${v}/${h.target}</span>` : '');
-    return `<li class="hi li-in${x.failed ? ' failed' : ''}" data-k="${h.id}" data-hold="${h.id}" style="animation-name:${ui.enter};animation-delay:${i * 45}ms"><a href="#/editar/${h.id}" class="nm${x.failed ? ' fail' : x.done ? ' done' : ''}"><span class="n">${esc(h.name)}</span><span class="s">${esc(habSub(idx, x, k))}</span></a>${isC && v > 0 && !x.failed ? `<button type="button" class="dec" data-act="dec" data-arg="${h.id}" aria-label="tirar 1 de ${esc(h.name)}">−</button>` : ''}<button type="button" class="circ${x.failed ? ' fail' : x.done ? ' on' : ''}" data-act="tap" data-arg="${h.id}" aria-pressed="${x.done}" aria-label="${esc(label)}">${inner}</button></li>`;
+    const label = x.failed ? 'desfazer falhei em ' + h.name : isC ? 'somar em ' + h.name + ', ' + v + ' de ' + h.target + (v > h.target ? ', passou a meta' : '') : (x.done ? 'desmarcar ' : 'marcar ') + h.name;
+    const inner = x.failed ? I.x : x.done ? I.check : (isC ? (() => { const tx = (v + '/' + h.target).length <= 7 ? v + '/' + h.target : String(v); return `<span class="bump${tx.length > 5 ? ' sm' : ''}" style="animation-name:${v % 2 ? 'odia-bump' : 'odia-bump2'}">${tx}</span>`; })() : '');
+    return `<li class="hi li-in${x.failed ? ' failed' : ''}" data-k="${h.id}" data-hold="${h.id}" style="animation-name:${ui.enter};animation-delay:${i * 45}ms"><a href="#/editar/${h.id}" class="nm${x.failed ? ' fail' : x.done ? ' done' : ''}"><span class="n">${esc(h.name)}</span><span class="s">${esc(habSub(idx, x, k))}</span></a><button type="button" class="circ${x.failed ? ' fail' : x.done ? ' on' : ''}" data-act="tap" data-arg="${h.id}" aria-pressed="${x.done}" aria-label="${esc(label)}">${inner}</button></li>`;
+  }
+  // menu de um hábito de quantidade: a meta é o norte, dá pra passar dela
+  function cntSheet(h, k, word) {
+    const c = ui.cnt, v = markVal(h, k), add = c.add;
+    const state = v >= h.target ? (v > h.target ? 'meta batida, passou ' + (v - h.target) : 'meta batida') : 'faltam ' + (h.target - v);
+    return sheet('cnt-t', `<h2 id="cnt-t">${esc(h.name)}</h2><p>${word}: <span class="tnum">${v}</span> de ${h.target} · ${state}. a meta é o norte, dá pra passar dela.</p>
+<label class="field cntf">quanto somar<input class="uline tnum" type="number" inputmode="numeric" min="1" max="99999" placeholder="0" value="${add}" data-input="cntAdd" aria-label="quanto somar em ${esc(h.name)}"></label>
+<div class="chips cntq"><button type="button" class="chip mid" data-act="cntQuick" data-arg="1">+1</button><button type="button" class="chip mid" data-act="cntQuick" data-arg="5">+5</button><button type="button" class="chip mid" data-act="cntQuick" data-arg="10">+10</button></div>
+<div class="acts"><button type="button" class="btn" data-act="cntAddDo" data-arg="${h.id}"${add ? '' : ' disabled'}>${add ? 'somar ' + add : 'somar'}</button></div>
+<label class="field cntf cnttot">ou ajustar o total de ${word}<input class="uline tnum" type="number" inputmode="numeric" min="0" max="99999" value="${c.total}" data-input="cntTotal" data-change="cntTotalDone" aria-label="total de ${word} em ${esc(h.name)}"></label>
+<div class="acts"><button type="button" class="btn line" data-act="cntSave" data-arg="${h.id}"${c.total === v ? ' disabled' : ''}>${c.total === v ? 'salvar total' : 'salvar total ' + c.total}</button><button type="button" class="btn ghost" data-act="closeSheet">fechar</button></div>`, 'g18');
   }
   function vHoje(idx) {
     const b = ui.back, word = WORD[b];
@@ -900,6 +912,8 @@ ${b ? `<div class="pastbar in"><span>editando ${word}</span><button type="button
     if (sum.closed.length) out += `<p class="offline fade">semana fechada: ${esc(sum.closed.map((x) => x.h.name).join(', '))}</p>`;
     out += '</main>' + nav('hoje');
     if (ui.confirm === 'install') return out + installSheet();
+    const ch = ui.cnt && hab(ui.cnt.id);
+    if (ch) return out + cntSheet(ch, k, word);
     const hh = ui.hold && hab(ui.hold);
     if (hh && ui.adj) {
       const run = S.running && S.running.hid === hh.id && !b;
@@ -1165,7 +1179,7 @@ ${closeHead(edit ? 'editar hábito' : 'novo hábito', edit ? '<button type="butt
 <form class="form" novalidate>
 <div class="namef"><label for="nome">o que você quer repetir</label><input id="nome" class="uline" type="text" value="${esc(f.name)}" data-input="formText" data-f="name" placeholder="ex: ler 20 páginas" maxlength="80" autocomplete="off" enterkeyhint="done"></div>
 <fieldset><legend class="lg13">como conta</legend>${segGroup('c3', TYPES, f.type, 'formType')}</fieldset>`;
-    if (f.type === 'count') out += `<div class="cnt in"><span class="l"><span class="f13 gray">por dia</span><span class="f20">${f.target === 1 ? '1 vez' : f.target + ' vezes'}</span></span><span class="pm"><button type="button" class="round" data-act="formTarget" data-arg="-1" aria-label="menos">−</button><button type="button" class="round" data-act="formTarget" data-arg="1" aria-label="mais">+</button></span></div>`;
+    if (f.type === 'count') out += `<div class="cnt in"><label class="l"><span class="f13 gray">meta por dia · dá pra passar</span><input class="uline tnum" type="number" inputmode="numeric" min="1" max="9999" value="${f.target}" data-input="formTargetNum" data-change="formTargetDone" aria-label="meta por dia"></label><span class="pm"><button type="button" class="round" data-act="formTarget" data-arg="-1" aria-label="menos">−</button><button type="button" class="round" data-act="formTarget" data-arg="1" aria-label="mais">+</button></span></div>`;
     if (isTime) out += `<fieldset class="in"><legend class="lg13">tempo por dia</legend><div class="hmrow">
 <label><input class="uline tnum" type="number" inputmode="numeric" min="0" max="23" value="${f.h}" data-input="formNum" data-change="formNumDone" data-f="h" data-max="23" aria-label="horas">h</label>
 <label><input class="uline tnum" type="number" inputmode="numeric" min="0" max="59" value="${f.m}" data-input="formNum" data-change="formNumDone" data-f="m" data-max="59" aria-label="minutos">min</label></div></fieldset>`;
@@ -2161,7 +2175,7 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
     ui.route = r.route; ui.param = r.param; ui.query = r.query;
     if (r.route !== 'retro') { clearTimeout(retroTimer); cancelAnimationFrame(retroAnim); }
     if (changed) {
-      closeSaveView(); ui.hold = null; ui.adj = null;
+      closeSaveView(); ui.hold = null; ui.adj = null; ui.cnt = null;
       ui.formFor = sig; ui.confirm = null; ui.colorEdit = null; ui.enter = 'odia-up'; ui.lastProg = null;
       if (r.route !== 'hoje') ui.back = 0;
       if (r.route !== 'foco') ui.focoSheet = false;
@@ -2203,7 +2217,7 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
 
   const A = {
     back() { back(); },
-    closeSheet() { ui.confirm = null; ui.focoSheet = false; ui.hold = null; ui.adj = null; },
+    closeSheet() { ui.confirm = null; ui.focoSheet = false; ui.hold = null; ui.adj = null; ui.cnt = null; },
     adjOpen(id, el, t) {
       const h = hab(id); if (!h) return;
       const k = addDays(keyAt(t), -ui.back), cur = Math.round(dayMs(buildIndex(t), h.id, k) / MIN);
@@ -2259,15 +2273,26 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
       const k = addDays(keyAt(t), -ui.back);
       if (isFailed(h, k)) { unfailDay(h, k); save(); return; }
       const v = markVal(h, k);
-      let nv = v;
-      if (h.type === 'count') { if (v < h.target) nv = v + 1; else return; }
-      else nv = v ? 0 : 1;
-      setMark(h, k, nv); save();
+      if (h.type === 'count') { ui.cnt = { id, add: '', total: v }; return; }
+      setMark(h, k, v ? 0 : 1); save();
     },
-    dec(id, el, t) {
-      const h = hab(id); if (!h) return;
-      const k = addDays(keyAt(t), -ui.back);
-      setMark(h, k, Math.max(0, markVal(h, k) - 1)); save();
+    // quantidade: somar, somar rápido e ajustar o total do dia
+    cntAdd(v) { const n = toInt(v); ui.cnt.add = n > 0 ? Math.min(n, 99999) : ''; },
+    cntTotal(v, el) { ui.cnt.total = clamp(toInt(el.value), 0, 99999); },
+    cntTotalDone(v, el) { el.value = ui.cnt.total; },
+    cntQuick(n, el, t) {
+      const h = ui.cnt && hab(ui.cnt.id); if (!h) return;
+      const k = addDays(keyAt(t), -ui.back), nv = Math.min(99999, markVal(h, k) + toInt(n));
+      setMark(h, k, nv); ui.cnt.total = nv; ui.cnt.add = ''; save();
+    },
+    cntAddDo(id, el, t) {
+      const h = hab(id), n = ui.cnt && ui.cnt.add; if (!h || !n) return;
+      const k = addDays(keyAt(t), -ui.back), nv = Math.min(99999, markVal(h, k) + n);
+      setMark(h, k, nv); ui.cnt = null; save(); toast('+' + n + ' · ' + nv + ' de ' + h.target);
+    },
+    cntSave(id, el, t) {
+      const h = hab(id); if (!h || !ui.cnt) return;
+      setMark(h, addDays(keyAt(t), -ui.back), ui.cnt.total); ui.cnt = null; save(); toast('total ajustado.');
     },
     // primeiro uso
     pick(label) { ui.picked = ui.picked.includes(label) ? ui.picked.filter((x) => x !== label) : [...ui.picked, label]; },
@@ -2327,7 +2352,9 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
     formType(v) { ui.form.type = v; },
     formFreq(v) { ui.form.freq = v; },
     formDay(i) { const f = ui.form, d = toInt(i); f.days = f.days.includes(d) ? f.days.filter((x) => x !== d) : [...f.days, d].sort(); },
-    formTarget(d) { ui.form.target = clamp(ui.form.target + toInt(d), 1, 99); },
+    formTarget(d) { ui.form.target = clamp(ui.form.target + toInt(d), 1, 9999); },
+    formTargetNum(v, el) { ui.form.target = clamp(toInt(el.value) || 1, 1, 9999); },
+    formTargetDone(v, el) { el.value = ui.form.target; },
     formPer(d) { ui.form.perWeek = clamp(ui.form.perWeek + toInt(d), 1, 7); },
     saveHabit(a, el, t) {
       const f = ui.form;
@@ -2395,7 +2422,7 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
       // apaga o que o odia guardou neste aparelho (o app em si continua instalado)
       try { Object.keys(localStorage).forEach((k) => { if (k === KEY || k.indexOf(KEY + ':') === 0) localStorage.removeItem(k); }); } catch (e) { /* ok */ }
       S = defaults(); rev++;
-      ui.confirm = null; ui.idle = null; ui.back = 0; ui.weekOff = 0; ui.sel = null; ui.picked = []; ui.hold = null; ui.adj = null;
+      ui.confirm = null; ui.idle = null; ui.back = 0; ui.weekOff = 0; ui.sel = null; ui.picked = []; ui.hold = null; ui.adj = null; ui.cnt = null;
       applyTheme();
       toast('tudo apagado deste aparelho.', true);
       go('#/hoje', true);
@@ -2686,7 +2713,7 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
   root.addEventListener('submit', (e) => e.preventDefault());
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && ui.saveView) { closeSaveView(); render(); return; }
-    if (e.key === 'Escape' && (ui.confirm || ui.focoSheet || ui.hold)) { ui.confirm = null; ui.focoSheet = false; ui.hold = null; ui.adj = null; render(); return; }
+    if (e.key === 'Escape' && (ui.confirm || ui.focoSheet || ui.hold || ui.cnt)) { ui.confirm = null; ui.focoSheet = false; ui.hold = null; ui.adj = null; ui.cnt = null; render(); return; }
     if (ui.route === 'retro') {
       if (e.key === 'Escape') back();
       else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { act('retroGo', e.key === 'ArrowRight' ? '1' : '-1'); }
@@ -2701,6 +2728,7 @@ ${segGroup('c2 sm' + (night ? ' dim' : ''), [['w', 'branco', night ? ' disabled'
   });
   root.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && e.target && e.target.nodeName === 'INPUT' && e.target.type !== 'number') e.target.blur();
+    if (e.key === 'Enter' && e.target && e.target.dataset && e.target.dataset.input === 'cntAdd' && ui.cnt) { e.preventDefault(); act('cntAddDo', ui.cnt.id); }
   });
   document.getElementById('importfile').addEventListener('change', (e) => {
     const file = e.target.files && e.target.files[0];
