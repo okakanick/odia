@@ -309,6 +309,16 @@
     eq(O.cleanHabit({ id: 'a', type: 'count', target: 0 }).target, 1, 'mínimo');
   });
 
+  test('retrospectiva: quantidade e sim/não aparecem em "o que você somou"', () => {
+    const marks = {};
+    for (let d = 1; d <= 30; d++) { const k = '2026-11-' + String(d).padStart(2, '0'); marks[k] = { p: 40 + (d % 3) * 10 }; if (d % 2) marks[k].m = 1; }
+    const idx = load({ habits: [H('p', { name: 'páginas', type: 'count', target: 50, created: '2026-11-01' }), H('m', { name: 'meditar', created: '2026-11-01' })], marks }, at(2026, 12, 3, 12));
+    const sl = O.retroSlides(idx, '2026-11').find((x) => x.kicker === 'o que você somou');
+    ok(sl, 'slide existe');
+    let tot = 0; Object.values(marks).forEach((m) => { tot += m.p; });
+    eq(sl.rows.map((r) => [r.name, r.val]), [['páginas', tot.toLocaleString('pt-BR')], ['meditar', '15 de 30 dias']], 'linhas');
+  });
+
   // ─────────────────────────── segurança dos dados
 
   test('apagar tudo zera o odia e não encosta em mais nada', () => {
