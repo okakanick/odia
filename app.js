@@ -589,9 +589,10 @@
         if (!x.shown) return;
         if (x.failed) st.fails++;
         const h = x.h, own = h.type === 'time' ? (x.ms || 0) >= h.mins * MIN : markDone(h, k);
-        const o = st.habits.get(h.id) || { h, done: 0, due: 0, days: new Set() };
+        const o = st.habits.get(h.id) || { h, done: 0, due: 0, sum: 0, days: new Set() };
         if (!x.weekly) o.due++;
         if (own) { o.done++; o.days.add(k); }
+        if (h.type === 'count' && !x.failed) o.sum += markVal(h, k);
         st.habits.set(h.id, o);
       });
       (idx.byDay.get(k) || []).forEach((sx) => {
@@ -710,6 +711,17 @@
     }
     const rows = [...st.time.entries()].filter((e) => e[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 4);
     if (rows.length) slides.push({ kind: 'rank', aria: 'onde foi o tempo', kicker: 'onde foi o tempo', rows: rows.map(([id, ms]) => ({ name: id === '~' ? 'outro' : ((hab(id) || {}).name || 'hábito'), val: hm(ms), r: ms / rows[0][1] })) });
+    // o que não é tempo: o total de cada quantidade e quantos dias cada sim/não foi feito. a barra é a constância
+    const marked = [...st.habits.values()].filter((o) => o.h.type !== 'time' && (o.done || o.sum)).map((o) => {
+      const h = o.h, wk = h.freq === 'weekly';
+      const r = wk ? Math.min(1, o.done / Math.max(1, h.perWeek * st.days.length / 7)) : o.done / Math.max(1, o.due);
+      const val = h.type === 'count' ? o.sum.toLocaleString('pt-BR') : (wk ? o.done + (o.done === 1 ? ' dia' : ' dias') : o.done + ' de ' + o.due + ' dias');
+      return { name: h.name, val, r, c: h.type === 'count' ? 1 : 0, sum: o.sum };
+    }).sort((a, b) => b.c - a.c || b.r - a.r || b.sum - a.sum).slice(0, 4);
+    if (marked.length) {
+      const anyC = marked.some((m) => m.c);
+      slides.push({ kind: 'rank', aria: (anyC ? 'o que você somou: ' : 'o que você marcou: ') + marked.map((m) => m.name + ' ' + m.val).join(', '), kicker: anyC ? 'o que você somou' : 'o que você marcou', rows: marked.map((m) => ({ name: m.name, val: m.val, r: m.r })) });
+    }
     if (!year && st.bestDay) {
       const d = st.byDay.get(st.bestDay), dd = dateOf(st.bestDay);
       slides.push({ kind: 'num', aria: 'o melhor dia: ' + dayName(st.bestDay), kicker: 'o melhor dia', size: 44, big: dd.getDate() + ' de\n' + MONF[dd.getMonth()], lines: L(d.tot ? hm(d.tot) + ' focado.' : '', d.due ? d.done + ' de ' + d.due + ' hábitos feitos.' : '') });
