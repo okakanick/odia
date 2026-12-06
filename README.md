@@ -58,6 +58,7 @@ pra rodar no computador, sirva a pasta com qualquer servidor estático (por exem
 
 abra `http://localhost:8000/tests/` (ou https://okakanick.github.io/odia/tests/). a página roda as regras do odia no seu navegador e mostra o que passou. ela usa um armazenamento separado, então não encosta nos seus dados. as regras conferidas:
 
+- a semana começa no domingo
 - tempo que passa da meia-noite divide entre os dois dias
 - hábito de tempo fica feito quando bate o tempo do dia; tempo a mais conta pra semana, e se a semana fechar antes, os dias que faltam ficam feitos
 - x por semana aparece todo dia até completar; no de tempo, a meta da semana é tempo × vezes
@@ -73,7 +74,7 @@ sugestões e correções são bem-vindas nas [issues](https://github.com/okakani
 
 ### publicar uma correção
 
-o app guarda tudo em cache pra funcionar offline. depois de mudar qualquer arquivo do app, abra `sw.js` e troque `odia-v6` por `odia-v7` (e assim por diante). os dados não são apagados, e a versão aparece em ajustes → código aberto.
+o app guarda tudo em cache pra funcionar offline. depois de mudar qualquer arquivo do app, abra `sw.js` e troque `odia-v7` por `odia-v8` (e assim por diante). os dados não são apagados, e a versão aparece em ajustes → código aberto.
 
 quem já instalou recebe a versão nova sozinho: ao abrir o app com internet, ele confere se tem versão nova e recarrega na hora. se a pessoa já estiver mexendo, a troca espera ela sair e voltar pro app, pra não perder o que estava digitando.
 

@@ -14,9 +14,10 @@
   const KEY = TEST ? 'odia-teste' : 'odia';
   const REPO = 'https://github.com/okakanick/odia';
   const MIN = 60000;
-  const DS = ['s', 't', 'q', 'q', 's', 's', 'd'];
-  const DABBR = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
-  const DFULL = ['segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado', 'domingo'];
+  // a semana começa no domingo: estas listas vão de domingo (0) a sábado (6), como dow()
+  const DS = ['d', 's', 't', 'q', 'q', 's', 's'];
+  const DABBR = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+  const DFULL = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
   const MON = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
   const MONF = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
   const PAL = ['#ff5a1f', '#2f6bff', '#10a35a', '#9b5cff', '#e0a000', '#ff3d7f', '#00a0a8', '#111111'];
@@ -36,7 +37,11 @@
   const keyAt = (ms) => keyOf(new Date(ms));
   const dateOf = (k) => { const a = k.split('-'); return new Date(+a[0], +a[1] - 1, +a[2]); };
   const addDays = (k, n) => { const d = dateOf(k); d.setDate(d.getDate() + n); return keyOf(d); };
-  const dow = (k) => (dateOf(k).getDay() + 6) % 7; // segunda = 0
+  const dow = (k) => dateOf(k).getDay(); // posição na semana: domingo = 0, sábado = 6
+  // os dias escolhidos num hábito (h.days) continuam guardados de segunda (0) a domingo (6), como sempre foram:
+  // assim os backups de antes e de depois da mudança valem igual. hd() leva um dia guardado pra posição na semana.
+  const hd = (i) => (i + 1) % 7;
+  const HD_ORDER = [6, 0, 1, 2, 3, 4, 5]; // os dias guardados na ordem em que aparecem: domingo primeiro
   const weekStart = (k) => addDays(k, -dow(k));
   const startMs = (k) => dateOf(k).getTime();
   const diffDays = (a, b) => Math.round((startMs(b) - startMs(a)) / 86400000);
@@ -405,7 +410,7 @@
     });
   }
   const sumTo = (a, n) => { let s = 0; for (let i = 0; i < n; i++) s += a[i]; return s; };
-  const isDueBase = (h, k) => h.freq !== 'days' || h.days.includes(dow(k));
+  const isDueBase = (h, k) => h.freq !== 'days' || h.days.includes((dow(k) + 6) % 7);
 
   // como um hábito fica num dia
   function habitDay(idx, h, k) {
@@ -549,7 +554,7 @@
   const storyBtn = () => `<a href="#/exportar" class="storybtn" aria-label="fazer o story do dia"><span>${I.story}story</span></a>`;
   const segPill = (i) => `<span class="segpill" aria-hidden="true" style="transform:translateX(${Math.max(0, i) * 100}%)"></span>`;
   const segGroup = (cls, list, cur, act, attrs) => `<div class="seg ${cls}"${attrs || ''}>${segPill(list.findIndex((x) => x[0] === cur))}${list.map(([v, l, extra]) => segBtn(v === cur, l, act, v, extra)).join('')}</div>`;
-  const daysList = (days) => (days.length === 7 ? 'todo dia' : days.map((d) => DABBR[d]).join(', '));
+  const daysList = (days) => (days.length === 7 ? 'todo dia' : HD_ORDER.filter((d) => days.includes(d)).map((d) => DABBR[hd(d)]).join(', '));
 
   // ─────────────────────────── retrospectiva: cada mês e cada ano que fecha
 
@@ -1165,7 +1170,7 @@ ${closeHead(edit ? 'editar hábito' : 'novo hábito', edit ? '<button type="butt
 <label><input class="uline tnum" type="number" inputmode="numeric" min="0" max="23" value="${f.h}" data-input="formNum" data-change="formNumDone" data-f="h" data-max="23" aria-label="horas">h</label>
 <label><input class="uline tnum" type="number" inputmode="numeric" min="0" max="59" value="${f.m}" data-input="formNum" data-change="formNumDone" data-f="m" data-max="59" aria-label="minutos">min</label></div></fieldset>`;
     out += `<fieldset><legend class="lg13">quando</legend>${segGroup('c3', FREQS, f.freq, 'formFreq')}</fieldset>`;
-    if (f.freq === 'days') out += `<div class="days7 in">${DS.map((l, i) => `<button type="button" class="${f.days.includes(i) ? 'on' : ''}" data-act="formDay" data-arg="${i}" aria-pressed="${f.days.includes(i)}" aria-label="${DFULL[i]}">${l}</button>`).join('')}</div>`;
+    if (f.freq === 'days') out += `<div class="days7 in">${HD_ORDER.map((i) => `<button type="button" class="${f.days.includes(i) ? 'on' : ''}" data-act="formDay" data-arg="${i}" aria-pressed="${f.days.includes(i)}" aria-label="${DFULL[hd(i)]}">${DS[hd(i)]}</button>`).join('')}</div>`;
     if (f.freq === 'weekly') out += `<div class="cnt in"><span class="f20">${f.perWeek} ${f.perWeek === 1 ? 'vez' : 'vezes'} por semana</span><span class="pm"><button type="button" class="round" data-act="formPer" data-arg="-1" aria-label="menos">−</button><button type="button" class="round" data-act="formPer" data-arg="1" aria-label="mais">+</button></span></div>`;
     if (isTime) out += `<div class="wbox in"><span class="r"><span class="f13 gray">na semana</span><span class="v tnum">${total ? hm(total) : '—'}</span></span><p class="f13 gray lh">${timeRule}</p></div>`;
     out += `</form><div class="foot">${why ? `<p class="why fade" role="status">${why}</p>` : ''}<button type="button" class="btn" data-act="saveHabit"${why ? ' disabled' : ''}>salvar</button></div></main>`;
