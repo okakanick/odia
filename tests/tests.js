@@ -108,9 +108,26 @@
     eq(!!O.habitDay(idx, O.S.habits[0], '2026-12-09').off, false, 'quarta');
   });
 
-  test('a semana começa na segunda', () => {
-    eq(O.weekStart('2026-12-06'), '2026-11-30', 'domingo');
-    eq(O.weekStart('2026-12-07'), '2026-12-07', 'segunda');
+  test('a semana começa no domingo', () => {
+    eq(O.weekStart('2026-12-06'), '2026-12-06', 'domingo');
+    eq(O.weekStart('2026-12-07'), '2026-12-06', 'segunda');
+    eq(O.weekStart('2026-12-12'), '2026-12-06', 'sábado');
+  });
+
+  test('dias escolhidos continuam os mesmos (seg, qua, sex)', () => {
+    // os dias de um hábito são guardados de segunda (0) a domingo (6), antes e depois da semana começar no domingo
+    const idx = load({ habits: [H('c', { freq: 'days', days: [0, 2, 4] })] }, at(2026, 12, 12, 12));
+    const h = O.S.habits[0];
+    const off = ['2026-12-06', '2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12'].map((k) => !!O.habitDay(idx, h, k).off);
+    eq(off, [true, false, true, false, true, false, true], 'dom a sáb');
+  });
+
+  test('x por semana recomeça no domingo', () => {
+    const idx = load({ habits: [H('w', { freq: 'weekly', perWeek: 2 })], marks: { '2026-12-03': { w: 1 }, '2026-12-04': { w: 1 } } }, at(2026, 12, 6, 12));
+    const h = O.S.habits[0];
+    eq(!!O.habitDay(idx, h, '2026-12-05').closed, true, 'sábado: semana completa');
+    const dom = O.habitDay(idx, h, '2026-12-06');
+    eq([dom.shown, dom.weekCount], [true, 0], 'domingo: semana nova');
   });
 
   test('falhei conta como não feito', () => {
@@ -231,11 +248,11 @@
     const idx = load({ habits, marks: { '2026-12-08': { a: 1 } }, fails: { '2026-12-08': { c: 1 } }, sessions: [S1('t', at(2026, 12, 8, 8), at(2026, 12, 8, 9))] }, at(2026, 12, 8, 20));
     const w = O.weekStory(idx, '2026-12-08');
     eq(w.days.length, 7, 'dias da semana');
-    eq(w.days[1].segs, [[60, '#10a35a']], 'terça no gráfico');
+    eq(w.days[2].segs, [[60, '#10a35a']], 'terça no gráfico (domingo é o primeiro)');
     eq(O.listStory(idx, '2026-12-08').map((r) => r.st), ['ok', 'ok', 'no', 'fail'], 'feitos primeiro');
     eq(O.clockStory(idx, '2026-12-08').segs, [[480, 540, 1]], 'sessão das 8h às 9h');
     const m = O.monthStory(idx, '2026-12-08');
-    eq(m.cells.length, 1 + 31, 'dezembro começa na terça');
+    eq(m.cells.length, 2 + 31, 'dezembro começa na terça: dois espaços (dom, seg) antes');
     eq(m.n, 1, 'dias com hábito feito');
   });
 
